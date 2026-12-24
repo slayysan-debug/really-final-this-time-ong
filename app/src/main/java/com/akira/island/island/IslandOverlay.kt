@@ -504,9 +504,11 @@ fun IslandOverlay(
                     !bounds.isEmpty && down.position.y in (bounds.top - 88.dp.toPx())..(bounds.top + 12.dp.toPx()) &&
                     down.position.x in (bounds.left - 24.dp.toPx())..(bounds.right + 24.dp.toPx())
                 if (!startedAbove) return@awaitEachGesture
+                val inTopStrip = down.position.y <= bounds.top
+                if (inTopStrip) down.consume()
                 val startX = down.position.x
                 val startY = down.position.y
-                var lockedDown = false
+                var lockedDown = inTopStrip
                 var expandedBySwipe = false
                 while (!expandedBySwipe) {
                     val event = awaitPointerEvent()
