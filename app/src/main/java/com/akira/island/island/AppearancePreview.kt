@@ -85,9 +85,9 @@ fun AppearancePreview(s: IslandSettings, card: Boolean, scene: PreviewScene, eve
                 val slot = animateDpAsState(if (pair && settings.bubble) activeHeight(settings) + 6.dp else 0.dp, islandSpec(settings), label = "previewBubble")
                 if (pair) {
                     IslandRow(slot, settings, if (settings.preferMusic) Act.MediaA(media) else Act.TimerA(timer), false, null,
-                        BatteryInfo(72), settings.bubble, if (settings.preferMusic) Act.TimerA(timer) else Act.MediaA(media), false, {}, {})
+                        BatteryInfo(72), settings.bubble, if (settings.preferMusic) Act.TimerA(timer) else Act.MediaA(media), 1, false, {}, {})
                 } else if (positioned) {
-                    IslandRow(slot, settings, act, card, null, BatteryInfo(72), false, null, false, {}, {},
+                    IslandRow(slot, settings, act, card, null, BatteryInfo(72), false, null, 0, false, {}, {},
                         fixedViewport = fixedViewport)
                 } else IslandBody(act, card && canExpand, settings, null, BatteryInfo(72, false), false, {})
             }
