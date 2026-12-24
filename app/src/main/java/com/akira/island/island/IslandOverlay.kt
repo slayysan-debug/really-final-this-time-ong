@@ -409,7 +409,7 @@ fun IslandOverlay(
     val inactiveCount = if (bubbleVisible) maxOf(1, acts.count { it.id != primary.id && !it.transient }) else 0
     // Место под пузырь читается при измерении: кадр анимации не пересобирает остров
     // Keep inactive activities tucked behind the main capsule; only a slim edge peeks out at rest.
-    val slot = animateDpAsState(if (bubbleVisible) 16.dp else 0.dp,
+    val slot = animateDpAsState(if (bubbleVisible) compactCapsuleHeight(primary, s) + 6.dp else 0.dp,
         islandSpec(s), label = "slot")
 
     val pinAvailable = pinned != null && acts.any { it.id == pinned && !it.transient }
@@ -636,7 +636,7 @@ internal fun IslandRow(
         val pad = ISLAND_PAD_DP.dp.roundToPx()
         val offset = s.offsetXDp.dp.roundToPx()
         // An expanded card owns the full viewport; the side activity is an overlay, not a width constraint.
-        val bubbleSpace = if (bubbleVisible && !showExpanded) 16.dp.roundToPx() else 0
+        val bubbleSpace = if (bubbleVisible && !showExpanded) (bubbleDiameter + 6.dp).roundToPx() else 0
         val maxBodyWidth = if (wrapPreview || !constraints.hasBoundedWidth) Constraints.Infinity
             else islandBodyWidthLimit(constraints.maxWidth, pad, bubbleSpace)
         val loose = Constraints(maxWidth = maxBodyWidth, maxHeight = constraints.maxHeight)
