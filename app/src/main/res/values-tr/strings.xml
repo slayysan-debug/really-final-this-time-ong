@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Dynamic Island</string>
+    <string name="a11y_label">Dynamic Island</string>
+    <string name="tile_label">Ada</string>
+    <string name="a11y_desc">Kameranın üzerinde bir kapsül gösterir. Kapsülde müzik, sayaçlar, indirme ilerlemesi, el feneri ve sistem olayları yer alır. Hizmet, oynatıcıyı gerektiğinde gizlemek ve ödeme göstermek için açık olan uygulamayı algılar. Yalnızca açık olan navigasyon, Saat ve ödeme uygulamalarının ekranındaki gerekli bilgiler okunur. Bu bilgiler telefonda kalır. Şarkı sözleri özelliği, parça bilgilerini şarkı sözü sağlayıcılarına gönderir. Hava durumu, seçilen şehri ve koordinatları Open-Meteo’ya gönderir. Bildirim paneli algılama, yalnızca sistem bildirim panelini inceler. Kişiler ve adım sayısı cihazda kalır. Yukarı kaydırma hareketi, etkin uygulamadaki kaydırılabilir öğeleri metinlerini okumadan denetler.</string>
+</resources>
