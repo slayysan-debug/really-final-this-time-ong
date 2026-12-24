@@ -24,7 +24,8 @@ internal fun backdropAllowed(requested: Boolean, enabled: Boolean, visible: Bool
 internal fun backdropTransmits(s: com.akira.island.data.IslandSettings, card: Boolean = true): Boolean {
     val color = if (card && s.expandedColorEnabled) s.expandedColor else s.color
     val alpha = ((color ushr 24) and 255).toFloat() / 255f
-    val density = if (s.usesBackdropBlur) com.akira.island.core.glassBodyDensity(s.glassOpacity / 100f)
+    val effectiveOpacity = if (card && s.material == com.akira.island.data.IslandMaterial.FROSTED) s.frostedExpandedOpacity else s.glassOpacity
+    val density = if (s.usesBackdropBlur) com.akira.island.core.glassBodyDensity(effectiveOpacity / 100f)
         else s.islandOpacity.coerceIn(20, 100) / 100f
     return alpha * density < 1f
 }

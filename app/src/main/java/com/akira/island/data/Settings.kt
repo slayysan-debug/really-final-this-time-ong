@@ -346,6 +346,7 @@ data class IslandSettings(
     val liquidGlass: Boolean = false,
     val frostedGlass: Boolean = true,
     val glassOpacity: Int = 68,
+    val frostedExpandedOpacity: Int = 82,
     val glassBlurStrength: Int = 50,
     val backdropBlur: Boolean = false,
 

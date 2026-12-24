@@ -37,9 +37,10 @@ fun Modifier.islandSurface(
         else -> 0
     }
     fun widthAt(edge: Int) = outline.edges[(edge + edgeShift) % 4].dp
+    val effectiveGlassOpacity = if (card && s.material == com.akira.island.data.IslandMaterial.FROSTED) s.frostedExpandedOpacity else s.glassOpacity
     val shadow = if ((s.shadow || s.usesBackdropBlur) && !s.reduceEffects) {
         val elevation = if (s.usesBackdropBlur) 6.dp else 10.dp
-        val alpha = if (s.usesBackdropBlur) base.alpha * glassBodyDensity(s.glassOpacity / 100f) else fill.alpha
+        val alpha = if (s.usesBackdropBlur) base.alpha * glassBodyDensity(effectiveGlassOpacity / 100f) else fill.alpha
         if (alpha < 1f) Modifier.outsideSurfaceShadow(shape, elevation)
         else Modifier.shadow(elevation, shape, clip = false)
     } else Modifier
@@ -50,7 +51,7 @@ fun Modifier.islandSurface(
             com.akira.island.data.IslandMaterial.GLASS -> Modifier.glassSurface(shape, base, s.glassOpacity / 100f,
                 tilt = { if (s.reduceEffects) GlassTilt.Zero else tilt() },
                 sheen = { if (s.reduceEffects) -1f else sheen() })
-            com.akira.island.data.IslandMaterial.FROSTED -> Modifier.frostedSurface(shape, base, s.glassOpacity / 100f)
+            com.akira.island.data.IslandMaterial.FROSTED -> Modifier.frostedSurface(shape, base, effectiveGlassOpacity / 100f)
             com.akira.island.data.IslandMaterial.PLAIN -> Modifier.background(fill)
         })
         .then(artworkBackdrop)

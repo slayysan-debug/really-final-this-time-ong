@@ -87,11 +87,26 @@ private fun SurfaceSettings(s: IslandSettings, card: Boolean) {
         if (!card || s.expandedColorEnabled) Swatches(fillColors, if (card) s.expandedColor else s.color) { color ->
             SettingsRepo.update { if (card) copy(expandedColor = color) else copy(color = color) }
         }
-        val opacity = if (s.usesBackdropBlur) s.glassOpacity else s.islandOpacity
+        val frostedCard = card && s.material == IslandMaterial.FROSTED
+        val opacity = when {
+            frostedCard -> s.frostedExpandedOpacity
+            s.usesBackdropBlur -> s.glassOpacity
+            else -> s.islandOpacity
+        }
         GroupSlider(Pos.Middle, Icons.Rounded.Opacity,
-            if (s.usesBackdropBlur) tr("Плотность стекла", "Glass density") else tr("Непрозрачность заливки", "Fill opacity"),
+            when {
+                frostedCard -> tr("Плотность раскрытого стекла", "Expanded frosted opacity")
+                s.usesBackdropBlur -> tr("Плотность стекла", "Glass density")
+                else -> tr("Непрозрачность заливки", "Fill opacity")
+            },
             opacity.toFloat(), if (s.usesBackdropBlur) 40f..100f else 20f..100f, "$opacity%", color = Tile.Teal) { value ->
-            SettingsRepo.update { if (usesBackdropBlur) copy(glassOpacity = value.toInt()) else copy(islandOpacity = value.toInt()) }
+            SettingsRepo.update {
+                when {
+                    frostedCard -> copy(frostedExpandedOpacity = value.toInt())
+                    usesBackdropBlur -> copy(glassOpacity = value.toInt())
+                    else -> copy(islandOpacity = value.toInt())
+                }
+            }
         }
         if (s.usesBackdropBlur) GlassBlurSettings(s)
         GroupSlider(Pos.Middle, Icons.Rounded.Gradient, tr("Затемнение снизу", "Bottom shading"),
