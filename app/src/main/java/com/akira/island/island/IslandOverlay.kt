@@ -729,13 +729,11 @@ private fun BubbleSlot(visible: Boolean, act: Act?, inactiveCount: Int, s: Islan
                     BubbleContent(act, s, diameter)
                     if (inactiveCount > 1) {
                         Text(
-                            text = "+${inactiveCount - 1}",
-                            color = Color.White,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.align(Alignment.TopEnd).offset(x = 7.dp, y = (-5).dp)
-                                .background(Color(0xFF34343A), RoundedCornerShape(12.dp))
-                                .padding(horizontal = 5.dp, vertical = 2.dp),
+                            text = "${inactiveCount - 1}",
+                            color = Color.White.copy(alpha = 0.85f),
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.align(Alignment.BottomCenter).offset(y = (-1).dp),
                         )
                     }
                 }
