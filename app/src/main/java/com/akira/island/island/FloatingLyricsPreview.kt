@@ -68,10 +68,10 @@ internal fun FloatingLyricsPreview(
     onBounds: (Rect) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val clock = rememberNowState(if (s.reduceEffects) 250 else 65, active = media.playing)
+    val clock = rememberNowState(if (s.reduceEffects) 160 else 32, active = media.playing)
     val status by IslandBus.lyricsStatus.collectAsState()
     val matched = lyrics?.takeIf { it.key == media.key && it.lines.isNotEmpty() }
-    val pos = media.positionAt(clock.value)
+    val pos = media.positionAt(clock.value) + 120L
     val lineIndex = if (matched != null && matched.synced) matched.indexAt(pos) else 0
     val lineText = matched?.lines?.getOrNull(lineIndex)?.text?.trim().orEmpty()
     val lineStart = matched?.lines?.getOrNull(lineIndex)?.timeMs ?: 0L
@@ -82,7 +82,7 @@ internal fun FloatingLyricsPreview(
         matched.lines.getOrNull(lineIndex + 1)?.text?.trim()?.takeIf { it.isNotBlank() }
     } else null
 
-    val topInset = (s.topOffsetDp.dp + 12.dp).coerceAtLeast(18.dp)
+    val topInset = (statusBarHeight() + 8.dp).coerceAtLeast(cameraInset(s) + 4.dp)
     val accent = media.accent.takeUnless { it == Color.Unspecified } ?: Color(0xFFB5CCFF)
 
     Box(
@@ -199,7 +199,8 @@ private fun WordByWordLyricLine(
     val words = remember(text) { text.split(Regex("\\s+")).filter { it.isNotEmpty() } }
     if (words.isEmpty()) return
 
-    val duration = (endMs - startMs).coerceAtLeast(300L)
+    val rawDuration = (endMs - startMs).coerceAtLeast(260L)
+    val duration = (rawDuration * 0.82f).toLong().coerceAtLeast(220L)
     val elapsed = (positionMs - startMs).coerceIn(0L, duration).toFloat()
     val weights = remember(words) {
         words.map { (it.length.coerceAtLeast(2) + 1.5f) }
@@ -246,22 +247,22 @@ private fun WordByWordLyricLine(
 
             val alpha by animateFloatAsState(
                 targetAlpha,
-                if (reduceEffects) tween(60) else tween(170, easing = FastOutSlowInEasing),
+                if (reduceEffects) tween(40) else tween(85, easing = FastOutSlowInEasing),
                 label = "wAlpha-$i",
             )
             val scale by animateFloatAsState(
                 targetScale,
-                if (reduceEffects) tween(0) else spring(dampingRatio = 0.68f, stiffness = 420f),
+                if (reduceEffects) tween(0) else spring(dampingRatio = 0.65f, stiffness = 620f),
                 label = "wScale-$i",
             )
             val lift by animateFloatAsState(
                 targetLift,
-                if (reduceEffects) tween(0) else spring(dampingRatio = 0.74f, stiffness = 380f),
+                if (reduceEffects) tween(0) else spring(dampingRatio = 0.70f, stiffness = 560f),
                 label = "wLift-$i",
             )
             val blur by animateFloatAsState(
                 targetBlurPx,
-                if (reduceEffects) tween(0) else tween(200),
+                if (reduceEffects) tween(0) else tween(95),
                 label = "wBlur-$i",
             )
 

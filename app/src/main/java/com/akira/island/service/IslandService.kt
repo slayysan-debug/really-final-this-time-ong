@@ -727,7 +727,7 @@ class IslandService : AccessibilityService() {
      */
     private fun windowBandDp(s: IslandSettings): Int = maxOf(
         (WINDOW_BAND_DP * maxOf(1f, s.contentScale / 100f)).toInt(),
-        s.expandedMaxHeight.coerceIn(180, 480) + 2 * ISLAND_PAD_DP,
+        maxOf(s.expandedMaxHeight.coerceIn(180, 720), 680) + 2 * ISLAND_PAD_DP,
     ) + if (s.expandBelowStatusBar) 96 else 0
 
     private fun dp(v: Int): Int =
@@ -1025,7 +1025,7 @@ class TouchRoot(
 }
 
 /** Высота окна острова без поправки на крупный текст, dp */
-private const val WINDOW_BAND_DP = 480
+private const val WINDOW_BAND_DP = 760
 private const val STATUS_BAR_SWIPE_DP = 8
 
 /** Границы до целых пикселей наружу */
