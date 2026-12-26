@@ -176,7 +176,7 @@ private fun ProgressiveKaraokeLine(
     accent: Color,
     reduceEffects: Boolean,
 ) {
-    val words = remember(text) { text.split(Regex("\s+")).filter { it.isNotEmpty() } }
+    val words = remember(text) { text.split(Regex("\\s+")).filter { it.isNotEmpty() } }
     if (words.isEmpty()) return
 
     // Respect full real line duration so held/long words sweep smoothly instead of skipping
