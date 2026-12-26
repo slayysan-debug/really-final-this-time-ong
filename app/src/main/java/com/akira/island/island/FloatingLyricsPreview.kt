@@ -63,7 +63,7 @@ internal fun FloatingLyricsPreview(
     onBounds: (Rect) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val clock = rememberNowState(if (s.reduceEffects) 100 else 20, active = media.playing)
+    val clock = rememberNowState(if (s.reduceEffects) 100 else 33, active = media.playing)
     val status by IslandBus.lyricsStatus.collectAsState()
     val latestDismiss by rememberUpdatedState(onDismiss)
     val matched = lyrics?.takeIf { it.key == media.key && it.lines.isNotEmpty() }
@@ -155,6 +155,7 @@ internal fun FloatingLyricsPreview(
                 ) { (_, _, text) ->
                     ProgressiveKaraokeLine(
                         text = text,
+                        timedWords = matched.lines.getOrNull(lineIndex)?.words.orEmpty(),
                         positionMs = pos,
                         startMs = lineStart,
                         endMs = lineEnd,
@@ -170,35 +171,50 @@ internal fun FloatingLyricsPreview(
 @Composable
 private fun ProgressiveKaraokeLine(
     text: String,
+    timedWords: List<com.akira.island.core.LyricWord>,
     positionMs: Long,
     startMs: Long,
     endMs: Long,
     accent: Color,
     reduceEffects: Boolean,
 ) {
-    val words = remember(text) { text.split(Regex("\\s+")).filter { it.isNotEmpty() } }
+    val useTimed = timedWords.isNotEmpty()
+    val words = remember(text, timedWords) {
+        if (useTimed) timedWords.map { it.text }
+        else text.split(Regex("\\s+")).filter { it.isNotEmpty() }
+    }
     if (words.isEmpty()) return
 
-    // Respect full real line duration so held/long words sweep smoothly instead of skipping
-    val duration = (endMs - startMs).coerceAtLeast(320L)
-    val elapsed = (positionMs - startMs).coerceIn(0L, duration).toFloat()
-    val progress = (elapsed / duration.toFloat()).coerceIn(0f, 1f)
+    // Prevent short lines from stretching across long instrumental breaks!
+    val rawSpan = (endMs - startMs).coerceAtLeast(360L)
+    val totalChars = remember(words) { words.sumOf { it.length } }
+    val naturalCap = (totalChars * 155L + words.size * 120L).coerceIn(1_200L, 6_000L)
+    val effectiveSpan = if (useTimed) rawSpan else rawSpan.coerceAtMost(naturalCap)
+    val effectiveEnd = startMs + effectiveSpan
+    val elapsed = (positionMs - startMs).coerceIn(0L, effectiveSpan).toFloat()
+    val progress = (elapsed / effectiveSpan.toFloat()).coerceIn(0f, 1f)
 
-    // Weight by spoken syllable/length approximation + small pause for punctuation
-    val weights = remember(words) {
-        words.map { w ->
-            val punctBonus = if (w.endsWith(',') || w.endsWith(';') || w.endsWith('.')) 1.4f else 0f
-            w.length.coerceAtLeast(2).toFloat() + 1.0f + punctBonus
-        }
-    }
-    val totalWeight = remember(weights) { weights.sum().coerceAtLeast(1f) }
-    val wordRanges = remember(weights, totalWeight) {
-        var acc = 0f
-        weights.map { w ->
-            val a = acc / totalWeight
-            acc += w
-            val b = acc / totalWeight
-            a to b
+    val wordRanges = remember(words, timedWords, startMs, effectiveEnd) {
+        if (useTimed) {
+            val total = (effectiveEnd - startMs).coerceAtLeast(1L).toFloat()
+            timedWords.indices.map { i ->
+                val ws = timedWords[i].timeMs
+                val we = timedWords.getOrNull(i + 1)?.timeMs ?: effectiveEnd
+                ((ws - startMs) / total).coerceIn(0f, 1f) to ((we - startMs) / total).coerceIn(0.01f, 1f)
+            }
+        } else {
+            val weights = words.map { w ->
+                val punctBonus = if (w.endsWith(',') || w.endsWith(';') || w.endsWith('.')) 1.4f else 0f
+                w.length.coerceAtLeast(2).toFloat() + 1.0f + punctBonus
+            }
+            val totalWeight = weights.sum().coerceAtLeast(1f)
+            var acc = 0f
+            weights.map { w ->
+                val a = acc / totalWeight
+                acc += w
+                val b = acc / totalWeight
+                a to b
+            }
         }
     }
 

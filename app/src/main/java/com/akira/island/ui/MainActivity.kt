@@ -197,10 +197,8 @@ private fun AppRoot(launcherSettingsRequest: Int) {
     }
 
     // Раз в 3 часа спрашиваем GitHub, не вышла ли новая версия; после обновления — «Что нового»
-    LaunchedEffect(Unit) { UpdateChecker.check(context.applicationContext, force = false) }
     // Сменили язык — экраны рисуются заново на нём, а открытая вкладка и экран остаются
     LangScope {
-        WhatsNewDialog()
 
         Box(Modifier.fillMaxSize().background(Ui.Bg)) {
             val key = stack.lastOrNull()?.name ?: "tab$tab"
@@ -223,7 +221,6 @@ private fun AppRoot(launcherSettingsRequest: Int) {
                         "tab0" -> HomeScreen(open)
                         "tab1" -> FeaturesScreen(open)
                         "tab2" -> CapsuleScreen(open)
-                        "tab3" -> AppInfoScreen(open)
                         Screen.EXTRAS.name -> com.akira.island.ui.screens.ExtrasScreen(back)
                         Screen.CARDS.name -> CardsScreen(back) { open(Screen.INSTRUCTION) }
                         Screen.EVENTS.name -> EventsScreen(back)
@@ -234,7 +231,6 @@ private fun AppRoot(launcherSettingsRequest: Int) {
                         Screen.PLAYER_LOOK.name -> PlayerAppearanceScreen(back)
                         Screen.PLAYER_CAPSULE.name -> PlayerAppearanceScreen(back, initiallyExpanded = false)
                         Screen.INSTRUCTION.name -> InstructionScreen(back)
-                        Screen.ABOUT.name -> IdeaScreen(back)
                         Screen.DIAG.name -> DiagScreen(back)
                         Screen.PAYDIAG.name -> PayDiagScreen(back)
                         Screen.KEEPALIVE.name -> KeepAliveScreen(back)
@@ -268,7 +264,7 @@ private fun AppRoot(launcherSettingsRequest: Int) {
 }
 
 /** Вкладки: главная, что показывает остров, как он выглядит, и о приложении — отдельно от настроек. */
-private fun tabTitles() = listOf(tr("Главная", "Home"), tr("Функции", "Features"), tr("Оформление", "Appearance"), tr("О приложении", "About"))
+private fun tabTitles() = listOf(tr("Главная", "Home"), tr("Функции", "Features"), tr("Оформление", "Appearance"))
 
 @Composable
 private fun BottomBar(selected: Int, onHeightChange: (Dp) -> Unit, onSelect: (Int) -> Unit) {
@@ -276,7 +272,6 @@ private fun BottomBar(selected: Int, onHeightChange: (Dp) -> Unit, onSelect: (In
         ImageVector.vectorResource(R.drawable.ic_tab_island),
         Icons.Rounded.Widgets,
         Icons.Rounded.Palette,
-        Icons.Rounded.Info,
     )
     val density = LocalDensity.current
     val titles = tabTitles()

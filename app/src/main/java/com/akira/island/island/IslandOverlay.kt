@@ -983,10 +983,11 @@ internal fun IslandBody(
             .graphicsLayer {
                 // Пасхалка: остров подпрыгивает в такт песни; оплата прошла — на миг подрастает
                 val bump = if (preview) 1f else Egg.bump() * PayFx.pop.floatValue
-                scaleX = if (s.notch) pressScale else jellyX.value * (1f + 0.03f * pull.value) * bump * pressScale
-                scaleY = if (s.notch) pressScale else jellyY.value * (1f + 0.08f * pull.value) * bump * pressScale
-                translationX = shake.value.dp.toPx() + if (isDragging) dragOffsetX else dragX.value
-                translationY = if (isDragging) dragOffsetY else dragY.value
+                val applyOuterDrag = !multiExpanded
+                scaleX = if (s.notch || multiExpanded) 1f else jellyX.value * (1f + 0.03f * pull.value) * bump * pressScale
+                scaleY = if (s.notch || multiExpanded) 1f else jellyY.value * (1f + 0.08f * pull.value) * bump * pressScale
+                translationX = if (applyOuterDrag) shake.value.dp.toPx() + (if (isDragging) dragOffsetX else dragX.value) else 0f
+                translationY = if (applyOuterDrag) (if (isDragging) dragOffsetY else dragY.value) else 0f
                 transformOrigin = TransformOrigin(0.5f, 0f)
             }
             .onGloballyPositioned { backdropCoordinates[0] = it; reportBackdrop() }
@@ -1027,7 +1028,7 @@ internal fun IslandBody(
             .then(if (playerLightActive) Modifier.trackPlayerLight(playerTouch) else Modifier)
             .then(if (preview) Modifier else Modifier
             // Любое касание — раскрытый остров не свернётся сам из-под пальца
-            .pointerInput(rotation) {
+            .pointerInput(rotation, multiExpanded) { if (multiExpanded) return@pointerInput
                 val slop = viewConfiguration.touchSlop
                 val collapseDist = 30.dp.toPx()
                 awaitEachGesture {
@@ -1282,7 +1283,7 @@ internal fun IslandBody(
                     s.liquidExpand -> EnterTransition.None togetherWith ExitTransition.None
                     else -> classicChange(s)
                 }
-                change.using(SizeTransform(clip = true) { _, _ ->
+                change.using(SizeTransform(clip = !targetState.expanded && !initialState.expanded) { _, _ ->
                     islandSpec(s, settle = !targetState.expanded)
                 })
             },
@@ -1351,304 +1352,238 @@ private fun ExpandedActivityStack(
     val density = LocalDensity.current
     val tilt = IslandBus.glassTilt.collectAsState()
     val previewTilt = LocalGlassTilt.current
-    val gapDp = 8.dp
-    val gapPx = with(density) { gapDp.toPx() }
+    val peekDp = 28.dp
+    val peekPx = with(density) { peekDp.toPx() }
     val order = remember(available.map { it.id }) {
         mutableStateListOf<String>().apply { addAll(available.map { it.id }) }
     }
+    // Keep track of each card's measured height & per-card touch glow state
     val itemHeights = remember { mutableStateMapOf<String, Int>() }
-
-    // Deterministic slot layout: every card rests at an exact non-overlapping topY
-    val slotTops = HashMap<String, Float>(order.size)
-    var runningY = 0f
-    for (cardId in order) {
-        slotTops[cardId] = runningY
-        val h = itemHeights[cardId] ?: 0
-        if (h > 0) runningY += h.toFloat() + gapPx
-    }
-    val totalHeightPx = if (runningY > 0f) (runningY - gapPx).coerceAtLeast(0f) else 0f
-    val totalHeightDp = with(density) { totalHeightPx.toDp() }
-
-    // Drag state lives in the fixed outer Box coordinate space (never shifts on reorder!)
-    val slotAnims = remember { mutableStateMapOf<String, Animatable<Float, *>>() }
+    val touchStates = remember { mutableStateMapOf<String, MutableState<PlayerLightTouch>>() }
     var draggingId by remember { mutableStateOf<String?>(null) }
-    var heldId by remember { mutableStateOf<String?>(null) }
-    var dragCurrentY by remember { mutableFloatStateOf(0f) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
     var dragOffsetX by remember { mutableFloatStateOf(0f) }
     val scope = rememberCoroutineScope()
-    val scroll = rememberScrollState()
     val cardRadius = if (s.expandedCornerRadius >= 0) s.expandedCornerRadius.dp else 30.dp
     val cardShape = remember(cardRadius) { RoundedCornerShape(cardRadius) }
     val glassFrost = remember {
         Brush.verticalGradient(
-            0f to Color.White.copy(alpha = 0.14f),
-            0.35f to Color(0xFF1A1C24).copy(alpha = 0.72f),
-            1f to Color(0xFF0E1016).copy(alpha = 0.86f),
+            0f to Color.White.copy(alpha = 0.16f),
+            0.35f to Color(0xFF1A1C24).copy(alpha = 0.78f),
+            1f to Color(0xFF0E1016).copy(alpha = 0.92f),
         )
     }
     val glassRim = remember {
         Brush.verticalGradient(
-            0f to Color.White.copy(alpha = 0.24f),
-            0.4f to Color.White.copy(alpha = 0.08f),
-            1f to Color.White.copy(alpha = 0.04f),
+            0f to Color.White.copy(alpha = 0.28f),
+            0.4f to Color.White.copy(alpha = 0.10f),
+            1f to Color.White.copy(alpha = 0.05f),
         )
     }
 
-    // Helper so pointerInput always reads up-to-date slot positions
-    val latestOrder by rememberUpdatedState(order.toList())
-    val latestGapPx by rememberUpdatedState(gapPx)
-    fun currentSlotTops(ids: List<String>): Map<String, Float> {
-        val map = HashMap<String, Float>(ids.size)
-        var y = 0f
-        for (cid in ids) {
-            map[cid] = y
-            val h = itemHeights[cid] ?: 0
-            if (h > 0) y += h.toFloat() + latestGapPx
-        }
-        return map
-    }
+    // Active (front) card sits cleanly on top; extra cards peek smoothly like browser tabs below it
+    val frontId = order.firstOrNull() ?: available.first().id
+    val frontHeightPx = itemHeights[frontId] ?: with(density) { 210.dp.roundToPx() }
+    val peekCount = (order.size - 1).coerceAtMost(3)
+    val deckHeightDp = with(density) { (frontHeightPx + peekCount * peekPx).toDp() }
+    val byId = remember(available) { available.associateBy { it.id } }
 
-    Column(
+    Box(
         modifier = Modifier
             .width(width)
-            .heightIn(max = maxOf(s.expandedMaxHeight.dp, 680.dp))
-            .verticalScroll(scroll, enabled = scroll.maxValue > 0),
+            .height(deckHeightDp.coerceAtLeast(180.dp))
+            .padding(top = 2.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(if (totalHeightDp > 0.dp) Modifier.height(totalHeightDp) else Modifier)
-                .pointerInput(Unit) {
-                    val slop = viewConfiguration.touchSlop
-                    val directFlickDist = 72.dp.toPx()
-                    val rubberLimitX = 28.dp.toPx()
-                    val rubberLimitY = 120.dp.toPx()
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        val downSlots = currentSlotTops(latestOrder)
-                        val hitId = latestOrder.firstOrNull { cid ->
-                            val top = downSlots[cid] ?: return@firstOrNull false
-                            val h = (itemHeights[cid] ?: 0).toFloat()
-                            down.position.y >= top && down.position.y <= top + h
-                        } ?: return@awaitEachGesture
-
-                        val startSlotTop = downSlots[hitId] ?: 0f
-                        val startPointerY = down.position.y
-                        val startPointerX = down.position.x
-                        var startTime = down.uptimeMillis
-                        var lastY = startPointerY
-                        var lastTime = startTime
-                        var velY = 0f
-                        var locked = false
-                        var swapped = false
-
-                        // Hold feedback: after 170ms press, card pops slightly bigger like it's picked up
-                        val holdJob = scope.launch {
-                            delay(170L)
-                            if (!locked) {
-                                heldId = hitId
-                                haptic()
-                            }
-                        }
-
-                        try {
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!change.pressed) {
-                                    holdJob.cancel()
-                                    if (heldId == hitId) heldId = null
-                                    if (locked) {
-                                        val curIndex = order.indexOf(hitId)
-                                        val totalDy = change.position.y - startPointerY
-                                        val totalDx = change.position.x - startPointerX
-                                        val elapsed = (change.uptimeMillis - startTime).coerceAtLeast(1L)
-                                        val isDirectQuickFlick = totalDy < -directFlickDist &&
-                                            abs(totalDy) > abs(totalDx) * 1.45f &&
-                                            (velY < -0.55f || (elapsed < 340L && totalDy < -directFlickDist * 0.9f))
-                                        val shouldCollapse = curIndex == 0 && !swapped && isDirectQuickFlick
-                                        val finalY = dragCurrentY
-                                        val releaseTarget = currentSlotTops(order.toList())[hitId] ?: 0f
-                                        draggingId = null
-                                        dragOffsetX = 0f
-                                        if (shouldCollapse) {
-                                            haptic()
-                                            Controls.collapse()
-                                        } else {
-                                            val anim = slotAnims.getOrPut(hitId) { Animatable(finalY) }
-                                            scope.launch {
-                                                anim.snapTo(finalY)
-                                                anim.animateTo(releaseTarget, spring(dampingRatio = 0.72f, stiffness = 340f))
-                                            }
-                                        }
-                                    }
-                                    break
-                                }
-                                if (change.isConsumed) {
-                                    holdJob.cancel()
-                                    if (heldId == hitId) heldId = null
-                                    if (locked) {
-                                        draggingId = null
-                                        dragOffsetX = 0f
-                                    }
-                                    break
-                                }
-
-                                val dt = (change.uptimeMillis - lastTime).coerceAtLeast(1L)
-                                velY = (change.position.y - lastY) / dt.toFloat()
-                                lastY = change.position.y
-                                lastTime = change.uptimeMillis
-
-                                val dx = change.position.x - startPointerX
-                                val dy = change.position.y - startPointerY
-
-                                if (!locked) {
-                                    // Horizontal drag belongs to child sliders (e.g. flashlight / media seek)
-                                    if (abs(dx) > slop * 1.2f && abs(dx) > abs(dy) * 1.15f) {
-                                        holdJob.cancel()
-                                        if (heldId == hitId) heldId = null
-                                        break
-                                    }
-                                    if (abs(dy) > slop * 1.15f && abs(dy) > abs(dx) * 1.05f) {
-                                        locked = true
-                                        draggingId = hitId
-                                        heldId = hitId
-                                        dragCurrentY = startSlotTop + dy
-                                        dragOffsetX = 0f
-                                        startTime = change.uptimeMillis
-                                        haptic()
-                                    }
-                                }
-
-                                if (locked) {
-                                    change.consume()
-                                    val idsNow = order.toList()
-                                    val slotsNow = currentSlotTops(idsNow)
-                                    val myH = (itemHeights[hitId] ?: 140).toFloat()
-                                    val rawY = startSlotTop + dy
-                                    val maxTop = ((slotsNow[idsNow.last()] ?: 0f) + (itemHeights[idsNow.last()] ?: 0).toFloat() - myH).coerceAtLeast(0f)
-
-                                    dragOffsetX = rubberBand(dx * 0.35f, rubberLimitX)
-                                    dragCurrentY = when {
-                                        rawY < 0f -> -rubberBand(-rawY * 0.65f, rubberLimitY * 0.5f)
-                                        rawY > maxTop -> maxTop + rubberBand((rawY - maxTop) * 0.65f, rubberLimitY * 0.5f)
-                                        else -> rawY
-                                    }
-
-                                    // Asymmetric crossover with built-in hysteresis (zero flicker, works for any card heights!)
-                                    val from = order.indexOf(hitId)
-                                    if (from >= 0) {
-                                        if (from < order.lastIndex) {
-                                            val nextId = order[from + 1]
-                                            val nextTop = slotsNow[nextId] ?: 0f
-                                            val nextH = (itemHeights[nextId] ?: 140).toFloat()
-                                            if (dragCurrentY + myH > nextTop + nextH * 0.55f) {
-                                                order.removeAt(from)
-                                                order.add(from + 1, hitId)
-                                                swapped = true
-                                                haptic()
-                                            }
-                                        }
-                                        val afterIdx = order.indexOf(hitId)
-                                        if (afterIdx == from && from > 0) {
-                                            val prevId = order[from - 1]
-                                            val prevTop = slotsNow[prevId] ?: 0f
-                                            val prevH = (itemHeights[prevId] ?: 140).toFloat()
-                                            if (dragCurrentY < prevTop + prevH * 0.45f) {
-                                                order.removeAt(from)
-                                                order.add(from - 1, hitId)
-                                                swapped = true
-                                                haptic()
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        } finally {
-                            holdJob.cancel()
-                            if (heldId == hitId) heldId = null
-                            if (draggingId == hitId) {
-                                draggingId = null
-                                dragOffsetX = 0f
-                            }
-                        }
-                    }
-                },
-        ) {
-            available.forEachIndexed { initialIndex, item ->
-                val id = item.id
+        // Render back-to-front so index 0 (active front card) sits on top visually
+        val drawOrder = order.toList().reversed()
+        drawOrder.forEach { id ->
+            val item = byId[id]
+            if (item != null) {
+                val depth = order.indexOf(id).coerceAtLeast(0)
+                val isFront = depth == 0
                 val isDragged = draggingId == id
-                val isHeld = heldId == id
-                val targetY = slotTops[id] ?: 0f
-                val yAnim = slotAnims.getOrPut(id) { Animatable(targetY) }
-                LaunchedEffect(targetY, isDragged) {
-                    if (!isDragged) {
-                        yAnim.animateTo(targetY, spring(dampingRatio = 0.72f, stiffness = 340f))
-                    }
+                val targetScale = when {
+                    s.reduceEffects -> 1f
+                    isDragged -> 1.03f
+                    else -> (1f - depth * 0.045f).coerceAtLeast(0.86f)
                 }
-                val animatedY = yAnim.value
-                val animatedX by animateFloatAsState(
-                    targetValue = if (isDragged) dragOffsetX else 0f,
-                    animationSpec = spring(dampingRatio = 0.68f, stiffness = 380f),
-                    label = "slotX-$id",
-                )
-                val appearance = remember { Animatable(if (s.reduceEffects) 1f else 0f) }
-                LaunchedEffect(Unit) {
-                    if (s.reduceEffects) {
-                        appearance.snapTo(1f)
-                    } else {
-                        delay(initialIndex * 55L)
-                        appearance.animateTo(1f, spring(dampingRatio = 0.74f, stiffness = 380f))
-                    }
+                val targetAlpha = when {
+                    depth == 0 -> 1f
+                    depth == 1 -> 0.88f
+                    depth == 2 -> 0.72f
+                    else -> 0.56f
                 }
-                val scale by animateFloatAsState(
-                    when {
-                        s.reduceEffects -> 1f
-                        isDragged -> 1.042f
-                        isHeld -> 1.028f
-                        else -> 1f
-                    },
-                    spring(dampingRatio = 0.58f, stiffness = 440f),
-                    label = "stackScale-$id",
+                // Peeking tabs sit neatly below the front card's top/bottom so the whole deck stays compact!
+                val targetY = if (isFront) 0f else (frontHeightPx - 14f * density.density + (depth - 1) * peekPx).coerceAtLeast(depth * peekPx)
+                val animY by animateFloatAsState(
+                    targetY,
+                    spring(dampingRatio = 0.74f, stiffness = 360f),
+                    label = "tabY-$id",
                 )
+                val animScale by animateFloatAsState(
+                    targetScale,
+                    spring(dampingRatio = 0.68f, stiffness = 400f),
+                    label = "tabScale-$id",
+                )
+                val animAlpha by animateFloatAsState(
+                    targetAlpha,
+                    tween(180),
+                    label = "tabAlpha-$id",
+                )
+                val cardTouch = touchStates.getOrPut(id) { mutableStateOf(PlayerLightTouch()) }
+                val cardAccent = item.surfaceAccent()
                 val cardGradient = (item as? Act.MediaA)?.m?.takeIf { s.playerGradient }
                 val cardBackdrop = if (cardGradient != null) {
                     playerGradient(cardGradient, s.usesBackdropBlur, animated = !s.reduceEffects, rotation = rotation)
                 } else {
                     Modifier.background(glassFrost, cardShape)
                 }
+                val cardHighlight = if (!s.reduceEffects) {
+                    Modifier.cardTouchHighlight(cardAccent, cardTouch, s.reduceEffects)
+                } else Modifier
+
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .zIndex(if (isDragged) 10f else if (isHeld) 6f else 0f)
-                        .onSizeChanged { itemHeights[id] = it.height }
+                        .zIndex(if (isDragged) 20f else (10f - depth))
+                        .onSizeChanged { if (isFront || !itemHeights.containsKey(id)) itemHeights[id] = it.height }
                         .graphicsLayer {
-                            val p = appearance.value
-                            alpha = p.coerceIn(0f, 1f)
-                            val slideIn = (1f - p) * 16.dp.toPx()
-                            translationX = if (isDragged) dragOffsetX else animatedX
-                            translationY = slideIn + (if (isDragged) dragCurrentY else animatedY)
-                            scaleX = scale
-                            scaleY = scale
+                            alpha = animAlpha
+                            translationX = if (isDragged) dragOffsetX else 0f
+                            translationY = if (isDragged) animY + dragOffsetY else animY
+                            scaleX = animScale
+                            scaleY = animScale
+                            transformOrigin = TransformOrigin(0.5f, 0f)
                         }
                         .clip(cardShape)
                         .islandSurface(
                             s = s,
                             card = true,
                             shape = cardShape,
-                            accent = item.surfaceAccent(),
+                            accent = cardAccent,
                             tilt = { previewTilt ?: tilt.value },
                             sheen = { -1f },
                             artworkBackdrop = cardBackdrop,
+                            touchHighlight = cardHighlight,
                             rotation = rotation,
                         )
                         .border(
-                            width = if (isDragged || isHeld) 1.25.dp else 1.dp,
+                            width = if (isFront) 1.dp else 0.75.dp,
                             brush = glassRim,
                             shape = cardShape,
-                        ),
+                        )
+                        .trackPlayerLight(cardTouch)
+                        .pointerInput(id, isFront) {
+                            val slop = viewConfiguration.touchSlop
+                            val flickDist = 56.dp.toPx()
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                val startPos = down.position
+                                var locked = false
+                                var dx = 0f
+                                var dy = 0f
+                                var startTime = down.uptimeMillis
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!change.pressed) {
+                                        if (!locked && !isFront) {
+                                            // Tap any peeking tab to bring it smoothly to the front!
+                                            val cur = order.indexOf(id)
+                                            if (cur > 0) {
+                                                order.removeAt(cur)
+                                                order.add(0, id)
+                                                haptic()
+                                            }
+                                        } else if (locked) {
+                                            val elapsed = (change.uptimeMillis - startTime).coerceAtLeast(1L)
+                                            val quickUp = dy < -flickDist && abs(dy) > abs(dx) * 1.25f && elapsed < 380L
+                                            val pulledDown = dy > flickDist && abs(dy) > abs(dx) * 1.25f
+                                            draggingId = null
+                                            dragOffsetX = 0f
+                                            dragOffsetY = 0f
+                                            when {
+                                                isFront && quickUp -> {
+                                                    haptic()
+                                                    Controls.collapse()
+                                                }
+                                                isFront && pulledDown && order.size > 1 -> {
+                                                    // Cycle front card to the back of the tab deck
+                                                    val first = order.removeAt(0)
+                                                    order.add(first)
+                                                    haptic()
+                                                }
+                                                !isFront && quickUp -> {
+                                                    val cur = order.indexOf(id)
+                                                    if (cur > 0) {
+                                                        order.removeAt(cur)
+                                                        order.add(0, id)
+                                                        haptic()
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        break
+                                    }
+                                    if (change.isConsumed) {
+                                        if (locked) {
+                                            draggingId = null
+                                            dragOffsetX = 0f
+                                            dragOffsetY = 0f
+                                        }
+                                        break
+                                    }
+                                    dx = change.position.x - startPos.x
+                                    dy = change.position.y - startPos.y
+                                    if (!locked) {
+                                        if (abs(dx) > slop * 1.25f && abs(dx) > abs(dy) * 1.2f) break
+                                        if (abs(dy) > slop * 1.2f && abs(dy) > abs(dx) * 1.05f) {
+                                            locked = true
+                                            draggingId = id
+                                            startTime = change.uptimeMillis
+                                            haptic()
+                                        }
+                                    }
+                                    if (locked) {
+                                        change.consume()
+                                        dragOffsetX = rubberBand(dx * 0.25f, 20.dp.toPx())
+                                        dragOffsetY = rubberBand(dy * 0.72f, 96.dp.toPx())
+                                    }
+                                }
+                            }
+                        },
                 ) {
-                    ExpandedContent(item, s, lyrics, battery, width, sideCamera = true)
+                    if (isFront) {
+                        ExpandedContent(item, s, lyrics, battery, width, sideCamera = true)
+                    } else {
+                        // Compact tab-peek label so background cards stay sleek & instantly recognizable
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(42.dp)
+                                .padding(horizontal = 18.dp),
+                            contentAlignment = Alignment.BottomStart,
+                        ) {
+                            Text(
+                                text = when (item) {
+                                    is Act.MediaA -> item.m.title.ifBlank { tr("Музыка", "Music") }
+                                    is Act.TorchA -> tr("Фонарик", "Flashlight")
+                                    is Act.ChargingA -> tr("Зарядка", "Charging")
+                                    is Act.TimerA -> tr("Таймер", "Timer")
+                                    is Act.StopwatchA -> tr("Секундомер", "Stopwatch")
+                                    is Act.AlarmA -> tr("Будильник", "Alarm")
+                                    is Act.CallA -> item.c.name.ifBlank { tr("Звонок", "Call") }
+                                    is Act.HotspotA -> tr("Точка доступа", "Hotspot")
+                                    else -> item.surfaceAccent().let { tr("Активность", "Activity") }
+                                },
+                                color = Color.White.copy(alpha = 0.85f),
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold.island,
+                                maxLines = 1,
+                                modifier = Modifier.padding(bottom = 8.dp),
+                            )
+                        }
+                    }
                 }
             }
         }

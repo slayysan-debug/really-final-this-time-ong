@@ -148,7 +148,6 @@ fun HomeScreen(open: (Screen) -> Unit) {
 
     Page(tr("Динамический остров", "Dynamic Island")) {
         IslandPreview()
-        UpdateSection()
 
         // Без службы спец. возможностей острова нет вовсе — это первый шаг
         if (!perms.accessibility) {
@@ -444,10 +443,6 @@ private fun demos(context: Context): List<Demo> = listOf(
     },
     Demo(Icons.Rounded.Navigation, tr("Навигатор", "Navigation"), tr("Стрелка поворота и метры до неё", "The turn arrow and meters to it"), Tile.Purple) {
         Controls.showTestLive(context)
-    },
-    Demo(Icons.Rounded.SystemUpdate, tr("Обновление", "Update"),
-        tr("Карточка новой версии: загрузка и «Обновлено»", "The new version card: download, then Updated"), Tile.Pink) {
-        UpdateChecker.showDemo(context)
     },
 )
 

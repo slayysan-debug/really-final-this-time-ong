@@ -45,7 +45,9 @@ internal fun isPlaybackLoading(state: Int?): Boolean =
 /** Своя кнопка плеера: что отправить ему и включена ли она уже (трек уже нравится). */
 data class PlayerAction(val action: String, val on: Boolean, val notificationIntent: PendingIntent? = null)
 
-data class LyricLine(val timeMs: Long, val text: String)
+data class LyricWord(val timeMs: Long, val text: String)
+
+data class LyricLine(val timeMs: Long, val text: String, val words: List<LyricWord> = emptyList())
 
 enum class LyricsStatus { LOADING, MISSING, FOUND }
 

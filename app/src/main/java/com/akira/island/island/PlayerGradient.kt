@@ -236,6 +236,15 @@ internal fun Modifier.playerTouchHighlight(
 ): Modifier {
     val accent = media.artworkSecondaryAccent?.takeUnless { it == Color.Unspecified }
         ?: media.accent.takeUnless { it == Color.Unspecified } ?: Color(0xFFC6C3F7)
+    return cardTouchHighlight(accent, touch, reduceEffects)
+}
+
+@Composable
+internal fun Modifier.cardTouchHighlight(
+    accent: Color,
+    touch: State<PlayerLightTouch>,
+    reduceEffects: Boolean,
+): Modifier {
     val glow = remember(accent) { darkenForPlayer(lerp(accent, Color(0xFFADA5EE), 0.52f), 0.68f) }
     val fadeMs = if (reduceEffects) 200 else 560
     val releasedAt by remember(touch) { derivedStateOf { touch.value.releasedAtMs } }
