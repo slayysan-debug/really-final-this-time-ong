@@ -13,7 +13,8 @@ android {
         applicationId = "com.akira.island"
         minSdk = 26
         targetSdk = 35
-        versionCode = 53
+        val ciRun = providers.gradleProperty("buildNumber").orNull?.toIntOrNull() ?: 0
+        versionCode = 53 + ciRun
         versionName = "1.7.4"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
