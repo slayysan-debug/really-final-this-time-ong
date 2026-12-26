@@ -799,11 +799,12 @@ private fun TorchCard(t: TorchState, s: IslandSettings, width: Dp) {
             val active = (intensity * pulse * (1f + 0.22f * flare.value)).coerceIn(0f, 1.2f)
 
             val lensX = w * 0.245f
+            val minReach = w * 0.16f
             val maxReach = w * 0.62f
-            val reach = maxReach
+            val reach = minReach + (maxReach - minReach) * intensity.coerceIn(0f, 1f)
             val arcX = (lensX + reach).coerceAtMost(w - 22.dp.toPx())
             val halfLens = 6.dp.toPx()
-            val halfSpread = h * 0.27f
+            val halfSpread = h * (0.14f + 0.16f * intensity.coerceIn(0f, 1f))
 
             if (active > 0.02f) {
                 // Soft ambient radial halo right at the lens

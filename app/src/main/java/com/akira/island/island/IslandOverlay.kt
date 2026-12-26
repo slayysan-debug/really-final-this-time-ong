@@ -387,7 +387,7 @@ fun IslandOverlay(
 
         // Выбранная активность выходит вперёд, но звонящий таймер всегда главный
         val ringing = (persistent.firstOrNull() as? Act.TimerA)?.t?.ringing == true || call?.incoming == true
-        val selected = focus ?: pinned.takeIf { s.bubble && s.bubbleGestures }
+        val selected = focus ?: pinned.takeIf { s.bubble }
         val i = persistent.indexOfFirst { it.id == selected }
         if (i > 0 && !ringing) persistent.add(0, persistent.removeAt(i))
         addAll(persistent)
@@ -432,8 +432,8 @@ fun IslandOverlay(
         islandSpec(s), label = "slot")
 
     val pinAvailable = pinned != null && acts.any { it.id == pinned && !it.transient }
-    LaunchedEffect(pinned, pinAvailable, s.bubble, s.bubbleGestures) {
-        if (pinned != null && (!pinAvailable || !s.bubble || !s.bubbleGestures)) IslandBus.pinnedActivity.value = null
+    LaunchedEffect(pinned, pinAvailable, s.bubble) {
+        if (pinned != null && (!pinAvailable || !s.bubble)) IslandBus.pinnedActivity.value = null
     }
 
     // Раскрытая активность пропала (музыку закрыли, таймер отменили) — сворачиваемся, а не показываем часы
@@ -1334,17 +1334,23 @@ private fun ExpandedActivityStack(
     val haptic = rememberHaptic()
     val tilt = IslandBus.glassTilt.collectAsState()
     val previewTilt = LocalGlassTilt.current
+    val gapDp = 8.dp
+    val gapPx = with(LocalDensity.current) { gapDp.toPx() }
     val order = remember(available.map { it.id }) {
         mutableStateListOf<String>().apply { addAll(available.map { it.id }) }
     }
     val byId = remember(available) { available.associateBy { it.id } }
     val itemHeights = remember { mutableStateMapOf<String, Int>() }
+    // Per-card magnetic displacement animatables so neighbors physically slide aside on swap
+    val slideOffsets = remember { mutableStateMapOf<String, Animatable<Float, *>>() }
+    fun offsetFor(id: String): Animatable<Float, *> =
+        slideOffsets.getOrPut(id) { Animatable(0f) }
+
     var draggingId by remember { mutableStateOf<String?>(null) }
-    var settlingId by remember { mutableStateOf<String?>(null) }
+    var heldId by remember { mutableStateOf<String?>(null) }
     var dragOffsetX by remember { mutableFloatStateOf(0f) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     val settleX = remember { Animatable(0f) }
-    val settleY = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     val scroll = rememberScrollState()
     val cardRadius = if (s.expandedCornerRadius >= 0) s.expandedCornerRadius.dp else 30.dp
@@ -1369,185 +1375,233 @@ private fun ExpandedActivityStack(
             .width(width)
             .heightIn(max = maxOf(s.expandedMaxHeight.dp, 680.dp))
             .verticalScroll(scroll, enabled = scroll.maxValue > 0),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(gapDp),
     ) {
         val orderedIds = order.toList()
         orderedIds.forEachIndexed { index, id ->
-            val item = byId[id] ?: return@forEachIndexed
-            val isDragged = draggingId == id
-            val isSettling = settlingId == id
-            val appearance = remember(id) { Animatable(if (s.reduceEffects) 1f else 0f) }
-            LaunchedEffect(id, s.reduceEffects) {
-                if (s.reduceEffects) {
-                    appearance.snapTo(1f)
-                } else {
-                    delay(index * 60L)
-                    appearance.animateTo(1f, spring(dampingRatio = 0.74f, stiffness = 360f))
-                }
-            }
-            val scale by animateFloatAsState(
-                if (isDragged && !s.reduceEffects) 1.03f else 1f,
-                spring(dampingRatio = 0.62f, stiffness = 460f),
-                label = "stackScale-$id",
-            )
-            val cardGradient = (item as? Act.MediaA)?.m?.takeIf { s.playerGradient }
-            val cardBackdrop = if (cardGradient != null) {
-                playerGradient(cardGradient, s.usesBackdropBlur, animated = !s.reduceEffects, rotation = rotation)
-            } else {
-                Modifier.background(glassFrost, cardShape)
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .zIndex(if (isDragged) 10f else if (isSettling) 5f else 0f)
-                    .onSizeChanged { itemHeights[id] = it.height }
-                    .graphicsLayer {
-                        val p = appearance.value
-                        alpha = p.coerceIn(0f, 1f)
-                        val slideIn = (1f - p) * 18.dp.toPx()
-                        translationX = when {
-                            isDragged -> dragOffsetX
-                            isSettling -> settleX.value
-                            else -> 0f
-                        }
-                        translationY = slideIn + when {
-                            isDragged -> dragOffsetY
-                            isSettling -> settleY.value
-                            else -> 0f
-                        }
-                        scaleX = scale
-                        scaleY = scale
+            androidx.compose.runtime.key(id) {
+                val item = byId[id] ?: return@key
+                val isDragged = draggingId == id
+                val isHeld = heldId == id
+                val animOffset = offsetFor(id)
+                val appearance = remember { Animatable(if (s.reduceEffects) 1f else 0f) }
+                LaunchedEffect(Unit) {
+                    if (s.reduceEffects) {
+                        appearance.snapTo(1f)
+                    } else {
+                        delay(index * 55L)
+                        appearance.animateTo(1f, spring(dampingRatio = 0.74f, stiffness = 380f))
                     }
-                    .clip(cardShape)
-                    .islandSurface(
-                        s = s,
-                        card = true,
-                        shape = cardShape,
-                        accent = item.surfaceAccent(),
-                        tilt = { previewTilt ?: tilt.value },
-                        sheen = { -1f },
-                        artworkBackdrop = cardBackdrop,
-                        rotation = rotation,
-                    )
-                    .border(1.dp, glassRim, cardShape)
-                    .pointerInput(id) {
-                        val slop = viewConfiguration.touchSlop
-                        val directFlickDist = 72.dp.toPx()
-                        val rubberLimitX = 28.dp.toPx()
-                        val rubberLimitY = 150.dp.toPx()
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            var start = down.position
-                            var totalStart = down.position
-                            var startTime = down.uptimeMillis
-                            var lastY = down.position.y
-                            var lastTime = down.uptimeMillis
-                            var velY = 0f
-                            var dx = 0f
-                            var dy = 0f
-                            var locked = false
-                            var swapped = false
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!change.pressed) {
-                                    if (locked) {
-                                        val finalX = dragOffsetX
-                                        val finalY = dragOffsetY
-                                        val curIndex = order.indexOf(id)
-                                        val totalDy = change.position.y - totalStart.y
-                                        val totalDx = change.position.x - totalStart.x
-                                        val elapsed = (change.uptimeMillis - startTime).coerceAtLeast(1L)
-                                        // ONLY the top card closes, and ONLY on a direct quick upward flick (never slow pulls for fun)
-                                        val isDirectQuickFlick = totalDy < -directFlickDist &&
-                                            abs(totalDy) > abs(totalDx) * 1.45f &&
-                                            (velY < -0.55f || (elapsed < 340L && totalDy < -directFlickDist * 0.9f))
-                                        val shouldCollapse = curIndex == 0 && !swapped && isDirectQuickFlick
-                                        settlingId = id
-                                        draggingId = null
-                                        dragOffsetX = 0f
-                                        dragOffsetY = 0f
-                                        if (shouldCollapse) {
-                                            haptic()
-                                            Controls.collapse()
-                                        } else {
-                                            scope.launch {
-                                                launch {
-                                                    settleX.snapTo(finalX)
-                                                    settleX.animateTo(0f, spring(dampingRatio = 0.66f, stiffness = 360f))
-                                                }
-                                                launch {
-                                                    settleY.snapTo(finalY)
-                                                    settleY.animateTo(0f, spring(dampingRatio = 0.66f, stiffness = 360f))
-                                                }
-                                            }.invokeOnCompletion {
-                                                if (settlingId == id) settlingId = null
-                                            }
-                                        }
-                                    }
-                                    break
-                                }
-                                if (change.isConsumed) {
-                                    if (locked) {
-                                        draggingId = null
-                                        dragOffsetX = 0f
-                                        dragOffsetY = 0f
-                                    }
-                                    break
-                                }
-                                val dt = (change.uptimeMillis - lastTime).coerceAtLeast(1L)
-                                velY = (change.position.y - lastY) / dt.toFloat()
-                                lastY = change.position.y
-                                lastTime = change.uptimeMillis
-                                dx = change.position.x - start.x
-                                dy = change.position.y - start.y
-                                if (!locked) {
-                                    if (abs(dx) > slop * 1.35f && abs(dx) > abs(dy) * 1.25f) break
-                                    if (abs(dy) > slop * 1.25f && abs(dy) > abs(dx) * 1.15f) {
-                                        locked = true
-                                        draggingId = id
-                                        dragOffsetX = 0f
-                                        dragOffsetY = 0f
-                                        startTime = change.uptimeMillis
+                }
+                val scale by animateFloatAsState(
+                    when {
+                        s.reduceEffects -> 1f
+                        isDragged -> 1.042f
+                        isHeld -> 1.028f
+                        else -> 1f
+                    },
+                    spring(dampingRatio = 0.58f, stiffness = 440f),
+                    label = "stackScale-$id",
+                )
+                val cardGradient = (item as? Act.MediaA)?.m?.takeIf { s.playerGradient }
+                val cardBackdrop = if (cardGradient != null) {
+                    playerGradient(cardGradient, s.usesBackdropBlur, animated = !s.reduceEffects, rotation = rotation)
+                } else {
+                    Modifier.background(glassFrost, cardShape)
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .zIndex(if (isDragged) 10f else if (isHeld) 6f else 0f)
+                        .onSizeChanged { itemHeights[id] = it.height }
+                        .graphicsLayer {
+                            val p = appearance.value
+                            alpha = p.coerceIn(0f, 1f)
+                            val slideIn = (1f - p) * 16.dp.toPx()
+                            translationX = if (isDragged) dragOffsetX else settleX.value.takeIf { draggingId == null } ?: 0f
+                            translationY = slideIn + (if (isDragged) dragOffsetY else animOffset.value)
+                            scaleX = scale
+                            scaleY = scale
+                        }
+                        .clip(cardShape)
+                        .islandSurface(
+                            s = s,
+                            card = true,
+                            shape = cardShape,
+                            accent = item.surfaceAccent(),
+                            tilt = { previewTilt ?: tilt.value },
+                            sheen = { -1f },
+                            artworkBackdrop = cardBackdrop,
+                            rotation = rotation,
+                        )
+                        .border(
+                            width = if (isDragged || isHeld) 1.25.dp else 1.dp,
+                            brush = glassRim,
+                            shape = cardShape,
+                        )
+                        .pointerInput(id) {
+                            val slop = viewConfiguration.touchSlop
+                            val directFlickDist = 72.dp.toPx()
+                            val rubberLimitX = 28.dp.toPx()
+                            val rubberLimitY = 180.dp.toPx()
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                val totalStart = down.position
+                                var start = down.position
+                                var startTime = down.uptimeMillis
+                                var lastY = down.position.y
+                                var lastTime = down.uptimeMillis
+                                var velY = 0f
+                                var dx = 0f
+                                var dy = 0f
+                                var locked = false
+                                var swapped = false
+
+                                // Hold feedback: after 180ms press, card gently pops bigger like it's picked up
+                                val holdJob = scope.launch {
+                                    delay(180L)
+                                    if (!locked) {
+                                        heldId = id
                                         haptic()
                                     }
                                 }
-                                if (locked) {
-                                    change.consume()
-                                    dragOffsetX = rubberBand(dx * 0.48f, rubberLimitX)
-                                    val from = order.indexOf(id)
-                                    val canDown = from >= 0 && from < order.lastIndex
-                                    val canUp = from > 0
-                                    dragOffsetY = if ((!canUp && dy < 0f) || (!canDown && dy > 0f)) {
-                                        rubberBand(dy * 0.72f, rubberLimitY * 0.52f)
-                                    } else {
-                                        rubberBand(dy, rubberLimitY)
-                                    }
-                                    if (from >= 0) {
-                                        val downStep = (if (canDown) itemHeights[order[from + 1]] else null)?.let { it * 0.42f } ?: 64.dp.toPx()
-                                        val upStep = (if (canUp) itemHeights[order[from - 1]] else null)?.let { it * 0.42f } ?: 64.dp.toPx()
-                                        if (dragOffsetY > downStep && canDown) {
-                                            val moved = order.removeAt(from)
-                                            order.add(from + 1, moved)
-                                            start = change.position
-                                            dragOffsetY = 0f
-                                            swapped = true
-                                            haptic()
-                                        } else if (dragOffsetY < -upStep && canUp) {
-                                            val moved = order.removeAt(from)
-                                            order.add(from - 1, moved)
-                                            start = change.position
-                                            dragOffsetY = 0f
-                                            swapped = true
-                                            haptic()
+                                try {
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!change.pressed) {
+                                            holdJob.cancel()
+                                            if (heldId == id) heldId = null
+                                            if (locked) {
+                                                val finalX = dragOffsetX
+                                                val finalY = dragOffsetY
+                                                val curIndex = order.indexOf(id)
+                                                val totalDy = change.position.y - totalStart.y
+                                                val totalDx = change.position.x - totalStart.x
+                                                val elapsed = (change.uptimeMillis - startTime).coerceAtLeast(1L)
+                                                val isDirectQuickFlick = totalDy < -directFlickDist &&
+                                                    abs(totalDy) > abs(totalDx) * 1.45f &&
+                                                    (velY < -0.55f || (elapsed < 340L && totalDy < -directFlickDist * 0.9f))
+                                                val shouldCollapse = curIndex == 0 && !swapped && isDirectQuickFlick
+                                                draggingId = null
+                                                dragOffsetX = 0f
+                                                dragOffsetY = 0f
+                                                if (shouldCollapse) {
+                                                    haptic()
+                                                    Controls.collapse()
+                                                } else {
+                                                    scope.launch {
+                                                        launch {
+                                                            settleX.snapTo(finalX)
+                                                            settleX.animateTo(0f, spring(dampingRatio = 0.68f, stiffness = 360f))
+                                                        }
+                                                        launch {
+                                                            animOffset.snapTo(finalY)
+                                                            animOffset.animateTo(0f, spring(dampingRatio = 0.68f, stiffness = 360f))
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            break
+                                        }
+                                        if (change.isConsumed) {
+                                            holdJob.cancel()
+                                            if (heldId == id) heldId = null
+                                            if (locked) {
+                                                draggingId = null
+                                                dragOffsetX = 0f
+                                                dragOffsetY = 0f
+                                            }
+                                            break
+                                        }
+                                        val dt = (change.uptimeMillis - lastTime).coerceAtLeast(1L)
+                                        velY = (change.position.y - lastY) / dt.toFloat()
+                                        lastY = change.position.y
+                                        lastTime = change.uptimeMillis
+                                        dx = change.position.x - start.x
+                                        dy = change.position.y - start.y
+                                        if (!locked) {
+                                            if (abs(dx) > slop * 1.35f && abs(dx) > abs(dy) * 1.25f) {
+                                                holdJob.cancel()
+                                                if (heldId == id) heldId = null
+                                                break
+                                            }
+                                            if (abs(dy) > slop * 1.2f && abs(dy) > abs(dx) * 1.1f) {
+                                                locked = true
+                                                draggingId = id
+                                                heldId = id
+                                                dragOffsetX = 0f
+                                                dragOffsetY = 0f
+                                                startTime = change.uptimeMillis
+                                                haptic()
+                                            }
+                                        }
+                                        if (locked) {
+                                            change.consume()
+                                            dragOffsetX = rubberBand(dx * 0.42f, rubberLimitX)
+                                            val from = order.indexOf(id)
+                                            val canDown = from >= 0 && from < order.lastIndex
+                                            val canUp = from > 0
+                                            dragOffsetY = if ((!canUp && dy < 0f) || (!canDown && dy > 0f)) {
+                                                rubberBand(dy * 0.68f, rubberLimitY * 0.42f)
+                                            } else {
+                                                dy
+                                            }
+                                            if (from >= 0) {
+                                                if (canDown) {
+                                                    val neighborId = order[from + 1]
+                                                    val neighborH = (itemHeights[neighborId] ?: 140).toFloat()
+                                                    val threshold = (neighborH + gapPx) * 0.5f
+                                                    if (dragOffsetY > threshold) {
+                                                        val myH = (itemHeights[id] ?: 140).toFloat()
+                                                        order.removeAt(from)
+                                                        order.add(from + 1, id)
+                                                        val shift = neighborH + gapPx
+                                                        start = Offset(start.x, start.y + shift)
+                                                        dragOffsetY -= shift
+                                                        swapped = true
+                                                        haptic()
+                                                        // Physically slide the displaced neighbor upward into the old slot
+                                                        val neighborAnim = offsetFor(neighborId)
+                                                        scope.launch {
+                                                            neighborAnim.snapTo(myH + gapPx)
+                                                            neighborAnim.animateTo(0f, spring(dampingRatio = 0.72f, stiffness = 360f))
+                                                        }
+                                                    }
+                                                }
+                                                if (canUp) {
+                                                    val neighborId = order[from - 1]
+                                                    val neighborH = (itemHeights[neighborId] ?: 140).toFloat()
+                                                    val threshold = (neighborH + gapPx) * 0.5f
+                                                    if (dragOffsetY < -threshold) {
+                                                        val myH = (itemHeights[id] ?: 140).toFloat()
+                                                        order.removeAt(from)
+                                                        order.add(from - 1, id)
+                                                        val shift = neighborH + gapPx
+                                                        start = Offset(start.x, start.y - shift)
+                                                        dragOffsetY += shift
+                                                        swapped = true
+                                                        haptic()
+                                                        // Physically slide the displaced neighbor downward into the old slot
+                                                        val neighborAnim = offsetFor(neighborId)
+                                                        scope.launch {
+                                                            neighborAnim.snapTo(-(myH + gapPx))
+                                                            neighborAnim.animateTo(0f, spring(dampingRatio = 0.72f, stiffness = 360f))
+                                                        }
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
+                                } finally {
+                                    holdJob.cancel()
+                                    if (heldId == id) heldId = null
                                 }
                             }
-                        }
-                    },
-            ) {
-                ExpandedContent(item, s, lyrics, battery, width, sideCamera = true)
+                        },
+                ) {
+                    ExpandedContent(item, s, lyrics, battery, width, sideCamera = true)
+                }
             }
         }
     }
