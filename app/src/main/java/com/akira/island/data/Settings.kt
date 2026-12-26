@@ -525,6 +525,11 @@ data class IslandSettings(
     /** Null inherits the saved left/right choice without changing existing notification layouts. */
     val messageIconPosition: MessageIconPosition? = null,
     val batteryPercentOnly: Boolean = false,
+    val batteryIconOnly: Boolean = false,
+    val chargingColorEnabled: Boolean = false,
+    val chargingColor: Long = 0xFF34C759,
+    val lyricsOffsetMs: Int = 0,
+    val lyricsFadeEnabled: Boolean = true,
     val liveBanner: Boolean = true,
     val actionColorEnabled: Boolean = false,
     val actionColor: Long = 0xFFC6C3F7,

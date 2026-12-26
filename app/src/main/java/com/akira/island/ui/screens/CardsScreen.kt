@@ -18,6 +18,13 @@ import androidx.compose.material.icons.rounded.Downloading
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.OfflineBolt
 import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -107,9 +114,19 @@ fun CardsScreen(onBack: () -> Unit, onInstruction: () -> Unit) {
                     strings.getString(R.string.cards_charging_brief_hint),
                     s.chargingBrief, color = Tile.Battery) { set { copy(chargingBrief = it) } }
             }
-            GroupToggle(Pos.Last, Icons.Rounded.BatteryChargingFull, strings.getString(R.string.cards_percent_only),
+            GroupToggle(Pos.Middle, Icons.Rounded.BatteryChargingFull, strings.getString(R.string.cards_percent_only),
                 strings.getString(R.string.cards_percent_only_hint),
-                s.batteryPercentOnly, color = Tile.Battery) { set { copy(batteryPercentOnly = it) } }
+                s.batteryPercentOnly, color = Tile.Battery) { set { copy(batteryPercentOnly = it, batteryIconOnly = if (it) false else batteryIconOnly) } }
+            GroupToggle(Pos.Middle, Icons.Rounded.BatteryChargingFull, "Icon only when charging",
+                "Show only the battery icon without percentage",
+                s.batteryIconOnly, color = Tile.Battery) { set { copy(batteryIconOnly = it, batteryPercentOnly = if (it) false else batteryPercentOnly) } }
+            GroupToggle(Pos.Last, Icons.Rounded.Palette, "Custom charging color",
+                "Use a custom tint for charging icon and percentage",
+                s.chargingColorEnabled, color = Tile.Battery) { set { copy(chargingColorEnabled = it) } }
+        }
+
+        if (s.chargingColorEnabled) {
+            ColorSwatchesRow(s.chargingColor) { set { copy(chargingColor = it) } }
         }
 
         SectionHeader(strings.getString(R.string.cards_network_section))
@@ -153,4 +170,32 @@ fun CardsScreen(onBack: () -> Unit, onInstruction: () -> Unit) {
             pickMediaApps = false
         },
     )
+}
+
+
+@Composable
+private fun ColorSwatchesRow(selected: Long, onPick: (Long) -> Unit) {
+    val swatches = listOf(0xFF34C759L, 0xFF0A84FFL, 0xFFBF5AF2L, 0xFFFF9F0AL, 0xFFFF375FL, 0xFF64D2FFL, 0xFFFFFFFFL)
+    androidx.compose.foundation.layout.Row(
+        modifier = androidx.compose.ui.Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceEvenly,
+    ) {
+        swatches.forEach { argb ->
+            val active = selected == argb
+            androidx.compose.foundation.layout.Box(
+                modifier = androidx.compose.ui.Modifier
+                    .size(if (active) 34.dp else 28.dp)
+                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(androidx.compose.ui.graphics.Color(argb))
+                    .border(
+                        width = if (active) 2.5.dp else 1.dp,
+                        color = if (active) androidx.compose.ui.graphics.Color.White else androidx.compose.ui.graphics.Color.White.copy(alpha = 0.25f),
+                        shape = androidx.compose.foundation.shape.CircleShape,
+                    )
+                    .clickable { onPick(argb) },
+            )
+        }
+    }
 }

@@ -88,6 +88,8 @@ object UpdateChecker {
      * (нажатие открывает приложение с кнопкой «Обновить»).
      */
     suspend fun check(context: Context, force: Boolean, announce: Boolean = false) {
+        return
+        @Suppress("UNREACHABLE_CODE")
         val s = SettingsRepo.current
         val now = System.currentTimeMillis()
         if (!force && (!s.autoUpdateCheck || now - s.lastUpdateCheck < CHECK_EVERY_MS)) return
@@ -292,6 +294,7 @@ object UpdateChecker {
     }
 
     private fun fetchLatest(): Release? {
+        return null
         val conn = openTrustedHttps("https://api.github.com/repos/$REPO/releases/latest", 10_000, 15_000,
             mapOf("Accept" to "application/vnd.github+json", "User-Agent" to "DynamicIsland-Android"))
         try {

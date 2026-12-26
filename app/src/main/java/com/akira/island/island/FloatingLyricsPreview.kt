@@ -1,8 +1,8 @@
 package com.akira.island.island
 
+import android.content.res.Configuration
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -29,12 +29,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -42,19 +42,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.akira.island.core.IslandBus
+import com.akira.island.core.LyricWord
 import com.akira.island.core.Lyrics
 import com.akira.island.core.LyricsStatus
 import com.akira.island.core.MediaInfo
-import com.akira.island.core.tr
 import com.akira.island.data.IslandSettings
 import kotlin.math.abs
 
-/**
- * Progressive single-line transparent floating lyrics preview.
- * Words reveal as the singer reaches them; previous words stay softly unhighlighted,
- * and the active word sweeps smoothly letter-by-letter across its real duration.
- * Tap or swipe anywhere in the generous invisible zone to return to the main island.
- */
 @Composable
 internal fun FloatingLyricsPreview(
     media: MediaInfo,
@@ -63,27 +57,32 @@ internal fun FloatingLyricsPreview(
     onBounds: (Rect) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val clock = rememberNowState(if (s.reduceEffects) 100 else 33, active = media.playing)
+    // 40ms (25Hz) keeps CPU/GPU cool while gradient fill looks smooth at 60/120Hz
+    val clock = rememberNowState(if (s.reduceEffects) 120 else 40, active = media.playing)
     val status by IslandBus.lyricsStatus.collectAsState()
     val latestDismiss by rememberUpdatedState(onDismiss)
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+
     val matched = lyrics?.takeIf { it.key == media.key && it.lines.isNotEmpty() }
-    val pos = media.positionAt(clock.value) + 45L
+    val pos = media.positionAt(clock.value) + s.lyricsOffsetMs.toLong()
     val lineIndex = if (matched != null && matched.synced) matched.indexAt(pos) else 0
-    val lineText = matched?.lines?.getOrNull(lineIndex)?.text?.trim().orEmpty()
-    val lineStart = matched?.lines?.getOrNull(lineIndex)?.timeMs ?: 0L
+    val line = matched?.lines?.getOrNull(lineIndex)
+    val lineText = line?.text?.trim().orEmpty()
+    val lineStart = line?.timeMs ?: 0L
     val lineEnd = if (matched != null && matched.synced && lineIndex >= 0) {
         matched.lines.getOrNull(lineIndex + 1)?.timeMs
             ?: (lineStart + 4_000L).coerceAtMost(media.durationMs.takeIf { it > lineStart } ?: (lineStart + 4_000L))
     } else lineStart + 4_000L
 
-    val topInset = (statusBarHeight() + 8.dp).coerceAtLeast(cameraInset(s) + 4.dp)
+    val topInset = if (isLandscape) 10.dp else (statusBarHeight() + 8.dp).coerceAtLeast(cameraInset(s) + 4.dp)
+    val sidePad = if (isLandscape) 64.dp else 20.dp
     val accent = media.accent.takeUnless { it == Color.Unspecified } ?: Color(0xFFA8C5FF)
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 64.dp)
-            .padding(top = topInset, start = 20.dp, end = 20.dp, bottom = 18.dp)
+            .defaultMinSize(minHeight = if (isLandscape) 44.dp else 64.dp)
+            .padding(top = topInset, start = sidePad, end = sidePad, bottom = 14.dp)
             .onGloballyPositioned { onBounds(it.boundsInWindow()) }
             .pointerInput(Unit) {
                 val slop = viewConfiguration.touchSlop
@@ -102,7 +101,7 @@ internal fun FloatingLyricsPreview(
                         }
                         val dy = change.position.y - down.position.y
                         val dx = change.position.x - down.position.x
-                        if ((abs(dy) > 18.dp.toPx() || abs(dx) > 48.dp.toPx()) && abs(dy) > slop) {
+                        if (abs(dy) > 18.dp.toPx() || (abs(dx) > 52.dp.toPx() && abs(dy) > slop)) {
                             dismissed = true
                             change.consume()
                             latestDismiss()
@@ -117,10 +116,9 @@ internal fun FloatingLyricsPreview(
             matched == null -> {
                 val waiting = status?.first == media.key && status?.second == LyricsStatus.LOADING
                 Text(
-                    text = if (waiting) tr("Ищу текст песни…", "Looking for lyrics…")
-                    else tr("Текст песни не найден", "No lyrics found"),
+                    text = if (waiting) "Looking for lyrics…" else "No lyrics found",
                     color = Color.White.copy(alpha = 0.88f),
-                    fontSize = 15.sp,
+                    fontSize = if (isLandscape) 13.5.sp else 15.sp,
                     fontWeight = FontWeight.Medium.island,
                     textAlign = TextAlign.Center,
                     style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.65f), Offset(0f, 1.5f), 8f)),
@@ -130,10 +128,10 @@ internal fun FloatingLyricsPreview(
                 Text(
                     text = matched.lines.firstOrNull { it.text.isNotBlank() }?.text ?: media.title,
                     color = Color.White,
-                    fontSize = 16.5.sp,
+                    fontSize = if (isLandscape) 14.sp else 16.sp,
                     fontWeight = FontWeight.SemiBold.island,
                     textAlign = TextAlign.Center,
-                    maxLines = 2,
+                    maxLines = if (isLandscape) 1 else 2,
                     overflow = TextOverflow.Ellipsis,
                     style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.72f), Offset(0f, 2f), 10f)),
                 )
@@ -142,25 +140,25 @@ internal fun FloatingLyricsPreview(
                 AnimatedContent(
                     targetState = Triple(matched.key, lineIndex, lineText.ifBlank { "• • •" }),
                     transitionSpec = {
-                        if (s.reduceEffects) {
-                            fadeIn(tween(70)) togetherWith fadeOut(tween(70))
+                        if (!s.lyricsFadeEnabled || s.reduceEffects) {
+                            fadeIn(tween(60)) togetherWith fadeOut(tween(50))
                         } else {
-                            (fadeIn(tween(140, easing = FastOutSlowInEasing)) +
-                                slideInVertically(spring(dampingRatio = 0.82f, stiffness = 500f)) { it / 2 }) togetherWith
-                                (fadeOut(tween(100)) +
-                                    slideOutVertically(tween(110, easing = FastOutSlowInEasing)) { -it / 2 })
+                            (fadeIn(tween(200, easing = FastOutSlowInEasing)) +
+                                slideInVertically(tween(200, easing = FastOutSlowInEasing)) { it / 3 }) togetherWith
+                                (fadeOut(tween(150, easing = FastOutSlowInEasing)) +
+                                    slideOutVertically(tween(150, easing = FastOutSlowInEasing)) { -it / 3 })
                         }
                     },
                     label = "floatingLyricLine",
                 ) { (_, _, text) ->
                     ProgressiveKaraokeLine(
                         text = text,
-                        timedWords = matched.lines.getOrNull(lineIndex)?.words.orEmpty(),
+                        timedWords = line?.words.orEmpty(),
                         positionMs = pos,
                         startMs = lineStart,
                         endMs = lineEnd,
                         accent = accent,
-                        reduceEffects = s.reduceEffects,
+                        fontSizeSp = if (isLandscape) 15.5f else 18f,
                     )
                 }
             }
@@ -171,12 +169,12 @@ internal fun FloatingLyricsPreview(
 @Composable
 private fun ProgressiveKaraokeLine(
     text: String,
-    timedWords: List<com.akira.island.core.LyricWord>,
+    timedWords: List<LyricWord>,
     positionMs: Long,
     startMs: Long,
     endMs: Long,
     accent: Color,
-    reduceEffects: Boolean,
+    fontSizeSp: Float,
 ) {
     val useTimed = timedWords.isNotEmpty()
     val words = remember(text, timedWords) {
@@ -185,7 +183,6 @@ private fun ProgressiveKaraokeLine(
     }
     if (words.isEmpty()) return
 
-    // Prevent short lines from stretching across long instrumental breaks!
     val rawSpan = (endMs - startMs).coerceAtLeast(360L)
     val totalChars = remember(words) { words.sumOf { it.length } }
     val naturalCap = (totalChars * 155L + words.size * 120L).coerceIn(1_200L, 6_000L)
@@ -218,7 +215,6 @@ private fun ProgressiveKaraokeLine(
         }
     }
 
-    // Progressive reveal: only words reached so far appear on screen
     val visibleCount = remember(words, wordRanges, progress) {
         var count = 1
         for (i in wordRanges.indices) {
@@ -227,9 +223,10 @@ private fun ProgressiveKaraokeLine(
         count.coerceIn(1, words.size)
     }
 
-    val softPastColor = Color.White.copy(alpha = 0.62f)
-    val dimUnfilled = Color.White.copy(alpha = 0.28f)
     val calmShadow = remember { Shadow(Color.Black.copy(alpha = 0.65f), Offset(0f, 1.5f), 8f) }
+    val activeShadow = remember(accent) { Shadow(accent.copy(alpha = 0.65f), Offset(0f, 0f), 10f) }
+    val softPast = Color.White.copy(alpha = 0.62f)
+    val dimUnfilled = Color.White.copy(alpha = 0.28f)
 
     CenteredWordFlow(horizontalGapDp = 5, verticalGapDp = 2) {
         for (i in 0 until visibleCount) {
@@ -240,8 +237,8 @@ private fun ProgressiveKaraokeLine(
             val wordFill = ((progress - wStart) / wordSpan).coerceIn(0f, 1f)
 
             if (isActive) {
-                val lead = (wordFill - 0.06f).coerceIn(0f, 1f)
-                val edge = (wordFill + 0.08f).coerceIn(0.01f, 1f)
+                val lead = (wordFill - 0.05f).coerceIn(0f, 1f)
+                val edge = (wordFill + 0.07f).coerceIn(0.01f, 1f)
                 val brush = Brush.horizontalGradient(
                     colorStops = arrayOf(
                         0f to Color.White,
@@ -253,25 +250,16 @@ private fun ProgressiveKaraokeLine(
                 )
                 Text(
                     text = word,
-                    fontSize = 18.5.sp,
+                    fontSize = (fontSizeSp + 0.6f).sp,
                     fontWeight = FontWeight.Bold.island,
                     letterSpacing = (-0.2).sp,
-                    style = TextStyle(
-                        brush = brush,
-                        shadow = Shadow(accent.copy(alpha = 0.55f + 0.3f * wordFill), Offset(0f, 0f), 12f),
-                    ),
-                    modifier = if (reduceEffects) Modifier else Modifier.graphicsLayer {
-                        val pop = 1.04f + 0.03f * (1f - abs(wordFill - 0.35f).coerceIn(0f, 0.35f) / 0.35f)
-                        scaleX = pop
-                        scaleY = pop
-                        translationY = (-1.4f).dp.toPx()
-                    },
+                    style = TextStyle(brush = brush, shadow = activeShadow),
                 )
             } else {
                 Text(
                     text = word,
-                    color = softPastColor,
-                    fontSize = 18.sp,
+                    color = softPast,
+                    fontSize = fontSizeSp.sp,
                     fontWeight = FontWeight.SemiBold.island,
                     letterSpacing = (-0.2).sp,
                     style = TextStyle(shadow = calmShadow),

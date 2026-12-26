@@ -78,7 +78,7 @@ object Lang {
 }
 
 /** Строка на текущем языке. */
-fun tr(legacy: String, english: String): String = Lang.pick(legacy, english)
+fun tr(legacy: String, english: String): String = english
 
 /**
  * Строка с подстановками на текущем языке: tr("Через {0} минут", "In {0} minutes", n). В переводах

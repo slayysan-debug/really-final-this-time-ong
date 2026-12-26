@@ -880,15 +880,15 @@ internal fun IslandBody(
             jellyY.snapTo(1f)
             return@LaunchedEffect
         }
-        val amp = 0.045f * (1.25f - s.elasticity.damping)
-        val rebound = spring<Float>(dampingRatio = (s.elasticity.damping + 0.12f).coerceAtMost(1f), stiffness = 340f)
+        val amp = 0.032f * (1.2f - s.elasticity.damping)
+        val rebound = spring<Float>(dampingRatio = 0.56f, stiffness = 360f)
         val dir = if (expanded) 1f else -1f
         launch {
-            jellyX.animateTo(1f - amp * dir, tween(82))
+            jellyX.snapTo(1f - amp * dir)
             jellyX.animateTo(1f, rebound)
         }
         launch {
-            jellyY.animateTo(1f + amp * dir, tween(82))
+            jellyY.snapTo(1f + amp * dir)
             jellyY.animateTo(1f, rebound)
         }
     }
@@ -1128,7 +1128,7 @@ internal fun IslandBody(
                         val endY = dragOffsetY
                         isDragging = false
                         scope.launch {
-                            val rebound = spring<Float>(dampingRatio = 0.76f, stiffness = 380f)
+                            val rebound = spring<Float>(dampingRatio = 0.58f, stiffness = 340f)
                             launch {
                                 dragX.snapTo(endX)
                                 dragX.animateTo(0f, rebound)
@@ -1306,8 +1306,10 @@ internal fun IslandBody(
                     val scroll = rememberScrollState()
                     val inset = cameraInset(s)
                     Box(Modifier.uprightSideCard(rotation).absolutePadding(
-                        left = if (rotation < 0) inset else 0.dp,
-                        right = if (rotation > 0) inset else 0.dp,
+                        left = if (rotation < 0) inset else 12.dp,
+                        right = if (rotation > 0) inset else 12.dp,
+                        top = 8.dp,
+                        bottom = 8.dp,
                     ).verticalScroll(scroll, enabled = scroll.maxValue > 0)) {
                         ExpandedActivityStack(
                             primary = act, activities = LocalActivities.current, s = s, lyrics = lyrics,
@@ -1601,15 +1603,15 @@ private fun softContentChange(s: IslandSettings, resizing: Boolean, opening: Boo
 }
 
 private fun compactSwipeChange(s: IslandSettings, direction: Int): ContentTransform {
-    val travel = if (s.reduceEffects) 0.12f else 0.34f
+    val travel = if (s.reduceEffects) 0.12f else 0.38f
     val sign = if (direction < 0) -1 else 1
-    val enter = if (s.reduceEffects) fadeIn(tween(110)) else
-        (slideInHorizontally(spring(dampingRatio = 0.68f, stiffness = 340f)) { -sign * (it * travel).toInt() } +
-            fadeIn(tween(170, easing = FastOutSlowInEasing)) +
-            scaleIn(spring(dampingRatio = 0.72f, stiffness = 380f), initialScale = 0.90f))
-    val exit = if (s.reduceEffects) fadeOut(tween(90)) else
-        (slideOutHorizontally(tween(160, easing = FastOutSlowInEasing)) { sign * (it * travel).toInt() } +
-            fadeOut(tween(120)))
+    val enter = if (s.reduceEffects) fadeIn(tween(90)) else
+        (slideInHorizontally(spring(dampingRatio = 0.66f, stiffness = 420f)) { -sign * (it * travel).toInt() } +
+            fadeIn(tween(120, easing = FastOutSlowInEasing)) +
+            scaleIn(spring(dampingRatio = 0.70f, stiffness = 440f), initialScale = 0.92f))
+    val exit = if (s.reduceEffects) fadeOut(tween(70)) else
+        (slideOutHorizontally(tween(110, easing = FastOutSlowInEasing)) { sign * (it * travel).toInt() } +
+            fadeOut(tween(80)))
     return enter togetherWith exit
 }
 

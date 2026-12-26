@@ -328,18 +328,21 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp, below
 
         is Act.ChargingA -> {
             val wave = act.waveStartedAt?.let { chargingWave(s, it) } ?: Modifier
+            val tint = if (s.chargingColorEnabled) Color(s.chargingColor) else Tints.Green
             Box(wave.testTag("compact-charging")) {
                 CompactRow(h, gap, side * 1.6f,
-                    left = { Icon(Ios.flash, null, tint = Tints.Green, modifier = Modifier.size(icon)) },
+                    left = { Icon(Ios.flash, null, tint = tint, modifier = Modifier.size(icon)) },
                     right = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (act.b.level in 0..100) {
-                                TimeText("${act.b.level}%", Tints.Green, 15)
-                                if (!s.batteryPercentOnly) {
-                                    Spacer(Modifier.width(5.dp))
-                                    BatteryGlyph(act.b.level, Tints.Green, Modifier.size(h * 0.6f, h * 0.3f))
+                                if (!s.batteryIconOnly) {
+                                    TimeText("${act.b.level}%", tint, 15)
+                                    if (!s.batteryPercentOnly) Spacer(Modifier.width(5.dp))
                                 }
-                            } else TimeText(tr("Зарядка", "Charging"), Tints.Green, 13)
+                                if (!s.batteryPercentOnly || s.batteryIconOnly) {
+                                    BatteryGlyph(act.b.level, tint, Modifier.size(h * 0.6f, h * 0.3f))
+                                }
+                            } else TimeText(tr("Charging", "Charging"), tint, 13)
                         }
                     },
                 )
