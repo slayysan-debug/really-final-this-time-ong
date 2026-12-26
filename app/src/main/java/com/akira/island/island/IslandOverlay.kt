@@ -219,11 +219,6 @@ fun IslandOverlay(
     val media by IslandBus.media.collectAsState()
     val lyrics by IslandBus.lyrics.collectAsState()
     val lyricsPreviewActive by IslandBus.lyricsPreviewActive.collectAsState()
-    LaunchedEffect(media == null, shadeOpen, calibrating) {
-        if (lyricsPreviewActive && (media == null || shadeOpen || calibrating)) {
-            IslandBus.lyricsPreviewActive.value = false
-        }
-    }
     val progress by IslandBus.progress.collectAsState()
     val chrono by IslandBus.chrono.collectAsState()
     val calls by IslandBus.calls.collectAsState()
@@ -244,6 +239,11 @@ fun IslandOverlay(
     val inbox by IslandBus.inbox.collectAsState()
     val hotspot by com.akira.island.service.HotspotMonitor.state.collectAsState()
     val shadeOpen by IslandBus.shadeOpen.collectAsState()
+    LaunchedEffect(media == null, shadeOpen, calibrating) {
+        if (lyricsPreviewActive && (media == null || shadeOpen || calibrating)) {
+            IslandBus.lyricsPreviewActive.value = false
+        }
+    }
     // Будильник появляется в острове за 12 часов и уходит, когда прозвенел: просыпаемся ровно в эти два момента,
     // а не каждые полминуты. Пока телефон спит, ожидание стоит — поэтому со включением экрана пересчитываем
     val screenOn by IslandBus.screenOn.collectAsState()
@@ -1409,7 +1409,7 @@ private fun ExpandedActivityStack(
                     }
                     .islandSurface(
                         s = s,
-                        large = true,
+                        card = true,
                         shape = cardShape,
                         accent = item.surfaceAccent(),
                         tilt = { previewTilt ?: tilt.value },
