@@ -102,6 +102,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -1439,7 +1440,7 @@ private fun ExpandedActivityStack(
                     Modifier.background(glassFrost, cardShape)
                 }
                 val cardHighlight = if (!s.reduceEffects) {
-                    Modifier.cardTouchHighlight(cardAccent, cardTouch, s.reduceEffects)
+                    Modifier.cardTouchHighlight(cardAccent ?: Color(0xFFC6C3F7), cardTouch, s.reduceEffects)
                 } else Modifier
 
                 Box(
