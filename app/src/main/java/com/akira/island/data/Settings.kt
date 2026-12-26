@@ -82,6 +82,9 @@ enum class ExpandStyle(private val ru: String, private val en: String) {
     INSTANT("Без анимации", "No animation"),
     CENTER_SQUEEZE("Сжатие к центру", "Collapse toward center"),
     SOFT_MORPH("Мягкая трансформация", "Soft morph"),
+    SIDE_CURTAIN("Шторка из центра", "Unfold from center"),
+    VERTICAL_DROP("Выпадение сверху", "Drop unfold"),
+    BLUR_FADE("Размытие", "Blur dissolve"),
     ;
 
     val title: String get() = tr(ru, en)

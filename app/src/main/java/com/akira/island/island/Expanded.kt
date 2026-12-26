@@ -285,7 +285,7 @@ private fun ago(ms: Long): String {
 @Composable
 private fun MediaExpanded(m: MediaInfo, s: IslandSettings, lyrics: Lyrics?, battery: BatteryInfo) {
     val context = LocalContext.current
-    var lyricsPreview by remember { mutableStateOf(false) }
+    val hasLyrics = lyrics?.let { it.key == m.key && it.lines.isNotEmpty() } == true
     val monochrome = s.playerStyle == PlayerStyle.MONOCHROME
     val minimal = s.playerStyle == PlayerStyle.MINIMAL
     val secondaryText = if (s.playerGradient || monochrome) Color.White.copy(alpha = 0.72f) else Tints.Gray
@@ -327,7 +327,13 @@ private fun MediaExpanded(m: MediaInfo, s: IslandSettings, lyrics: Lyrics?, batt
                             .clip(RoundedCornerShape(12.dp))
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() }, indication = null,
-                            ) { lyricsPreview = !lyricsPreview },
+                                onClickLabel = tr("Предпросмотр текста песни", "Live lyrics preview"),
+                            ) {
+                                if (hasLyrics || s.lyricsEnabled) {
+                                    IslandBus.lyricsPreviewActive.value = true
+                                    Controls.collapse()
+                                }
+                            },
                             contentAlignment = Alignment.Center) {
                             PlayerIndicator(m, s, Modifier.size(if (narrow) 20.dp else 30.dp, 24.dp),
                                 accent = if (monochrome) Color.White else m.accent)
@@ -337,16 +343,7 @@ private fun MediaExpanded(m: MediaInfo, s: IslandSettings, lyrics: Lyrics?, batt
             }
         }
 
-        MediaTimeline(m, if (lyricsPreview) s.copy(lyricsEnabled = false) else s, lyrics, secondaryText)
-        AnimatedVisibility(visible = lyricsPreview && lyrics?.let { it.key == m.key && it.lines.isNotEmpty() } == true) {
-            val lyricClock = rememberNowState(if (s.reduceEffects) 1_000 else 100, active = m.playing)
-            Box(Modifier.fillMaxWidth().padding(top = 12.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(Color.White.copy(alpha = 0.075f))
-                .padding(horizontal = 14.dp, vertical = 12.dp)) {
-                MediaLyrics(m, s.copy(lyricsEnabled = true), lyrics, lyricClock)
-            }
-        }
+        MediaTimeline(m, s, lyrics, secondaryText)
         MediaControls(m, s.playerGradient || monochrome || minimal)
     }
 }

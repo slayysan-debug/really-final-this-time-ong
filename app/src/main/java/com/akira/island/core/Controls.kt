@@ -40,6 +40,7 @@ object Controls {
     var torchLevel: (Int) -> Unit = {}
 
     fun expand(id: String) {
+        IslandBus.lyricsPreviewActive.value = false
         IslandBus.focus.value = id
         IslandBus.expanded.value = true
     }

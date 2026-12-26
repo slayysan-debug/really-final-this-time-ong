@@ -35,6 +35,8 @@ object IslandBus {
     val media = MutableStateFlow<MediaInfo?>(null)
     internal val overlayVisible = MutableStateFlow(false)
     val lyrics = MutableStateFlow<Lyrics?>(null)
+    /** Прозрачный предпросмотр текста песни поверх верхней части экрана без фона */
+    val lyricsPreviewActive = MutableStateFlow(false)
     /** Как идёт поиск текста для трека с ключом first */
     val lyricsStatus = MutableStateFlow<Pair<String, LyricsStatus>?>(null)
     val progress = MutableStateFlow<Map<String, ProgressInfo>>(emptyMap())

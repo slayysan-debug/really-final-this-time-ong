@@ -11,6 +11,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.zIndex
 
 import com.akira.island.data.CompactTrackInfo
 import com.akira.island.data.PlayerStyle
@@ -215,6 +218,12 @@ fun IslandOverlay(
     val s = remember(saved, powerSave) { saved.forPowerSave(powerSave).copy(autoCameraFit = false) }
     val media by IslandBus.media.collectAsState()
     val lyrics by IslandBus.lyrics.collectAsState()
+    val lyricsPreviewActive by IslandBus.lyricsPreviewActive.collectAsState()
+    LaunchedEffect(media == null, shadeOpen, calibrating) {
+        if (lyricsPreviewActive && (media == null || shadeOpen || calibrating)) {
+            IslandBus.lyricsPreviewActive.value = false
+        }
+    }
     val progress by IslandBus.progress.collectAsState()
     val chrono by IslandBus.chrono.collectAsState()
     val calls by IslandBus.calls.collectAsState()
@@ -461,8 +470,9 @@ fun IslandOverlay(
         idleTimedOut = true
     }
     val timedHidden = autoHideEligible && idleTimedOut
+    val showLyricsPreview = lyricsPreviewActive && media != null && !incoming && !showExpanded && !calibrating && !(s.collapseOnShade && shadeOpen)
     // Explicitly hiding the empty capsule retains its previous non-interactive behavior.
-    val hidden = timedHidden || s.hideIdle && primary is Act.Idle && secondary == null && !showExpanded && !calibrating && !(s.evLock && keyguard)
+    val hidden = showLyricsPreview || timedHidden || s.hideIdle && primary is Act.Idle && secondary == null && !showExpanded && !calibrating && !(s.evLock && keyguard)
     val idleRateVisible = s.idleNetworkRate && !hidden && !showExpanded && !keyguard && !calibrating &&
         !(s.collapseOnShade && shadeOpen) && primary is Act.Idle
     if (onIdleNetworkVisible != null) {
@@ -570,6 +580,24 @@ fun IslandOverlay(
                 val bubble = lastSecondary[0]?.withoutChargingWave(showExpanded)
                 IslandRow(slot, s, primary, showExpanded, lyrics, battery, bubbleVisible, bubble, inactiveCount, calibrating,
                     onBody, onBubble, onBackdropShape, onBackdropSampler, rotation)
+            }
+        }
+        AnimatedVisibility(
+            visible = showLyricsPreview && media != null,
+            enter = if (s.reduceEffects) fadeIn(tween(120)) else fadeIn(tween(260, easing = FastOutSlowInEasing)) +
+                slideInVertically(tween(280, easing = FastOutSlowInEasing)) { -it / 3 } +
+                scaleIn(tween(280, easing = FastOutSlowInEasing), initialScale = 0.88f, transformOrigin = top),
+            exit = if (s.reduceEffects) fadeOut(tween(100)) else fadeOut(tween(200)) +
+                scaleOut(tween(200), targetScale = 0.88f, transformOrigin = top),
+        ) {
+            media?.let { m ->
+                FloatingLyricsPreview(
+                    media = m,
+                    lyrics = lyrics,
+                    s = s,
+                    onBounds = { r -> onBodyBounds(r) },
+                    onDismiss = { IslandBus.lyricsPreviewActive.value = false },
+                )
             }
         }
         if (timedHidden) CameraWakeTarget(s, onBounds = { r ->
@@ -792,6 +820,7 @@ internal fun IslandBody(
     }
     val realDetail by IslandBus.messageDetail.collectAsState()
     val detail = realDetail && !preview
+    val multiExpanded = expanded && !calibrating && activities.count { !it.transient } > 1
     val large = s.usesCardSurface(expanded, (primary as? Act.NoticeA)?.n?.style, detail)
     val radius = if (large) s.expandedCornerRadius else s.cornerRadius
     val cornerTarget = if (radius >= 0) radius.dp else cornerDefault
@@ -864,13 +893,10 @@ internal fun IslandBody(
     val pull = remember { Animatable(0f) }
     val dragX = remember { Animatable(0f) }
     val dragY = remember { Animatable(0f) }
-    var dragActive by remember { mutableStateOf(false) }
+    var dragOffsetX by remember { mutableFloatStateOf(0f) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    var isDragging by remember { mutableStateOf(false) }
     var activitySwipeDirection by remember { mutableIntStateOf(0) }
-    val dragBlur = animateFloatAsState(
-        if (dragActive && s.fxBlur && !s.reduceEffects) 1.35f else 0f,
-        tween(90), label = "dragBlur",
-    )
-    val dragBlurCache = remember { BlurEffectCache() }
     LaunchedEffect(primary.id, activitySwipeDirection) {
         val direction = activitySwipeDirection
         if (direction == 0) return@LaunchedEffect
@@ -921,7 +947,7 @@ internal fun IslandBody(
             val geometry = BackdropGeometry(c.boundsInWindow(),
                 with(backdropDensity) { corner.value.coerceAtLeast(0.dp).toPx() }*scale,
                 with(backdropDensity) { (if (s.notch) s.notchTopRadius.coerceAtLeast(0).dp else corner.value.coerceAtLeast(0.dp)).toPx() }*scale,
-                !calibrating && !egg && scale.isFinite(), large)
+                !calibrating && !egg && !multiExpanded && scale.isFinite(), large)
             if (reportedBackdrop[0] != geometry) {
                 reportedBackdrop[0] = geometry
                 onBackdropShape(geometry)
@@ -940,9 +966,8 @@ internal fun IslandBody(
                 val bump = if (preview) 1f else Egg.bump() * PayFx.pop.floatValue
                 scaleX = if (s.notch) 1f else jellyX.value * (1f + 0.03f * pull.value) * bump
                 scaleY = if (s.notch) 1f else jellyY.value * (1f + 0.08f * pull.value) * bump
-                translationX = shake.value.dp.toPx() + dragX.value
-                translationY = dragY.value
-                blurLayer(dragBlur.value, dragBlurCache)
+                translationX = shake.value.dp.toPx() + if (isDragging) dragOffsetX else dragX.value
+                translationY = if (isDragging) dragOffsetY else dragY.value
                 transformOrigin = TransformOrigin(0.5f, 0f)
             }
             .onGloballyPositioned { backdropCoordinates[0] = it; reportBackdrop() }
@@ -950,7 +975,7 @@ internal fun IslandBody(
                 reportBackdrop()
                 drawContent()
             } else Modifier)
-            .then(if (s.fxGlow && !s.reduceEffects && !calibrating) Modifier.drawBehind {
+            .then(if (s.fxGlow && !s.reduceEffects && !calibrating && !multiExpanded) Modifier.drawBehind {
                 val opacity = glowAlpha.value
                 if (opacity <= 0f) return@drawBehind
                 val radiusPx = corner.value.coerceAtLeast(0.dp).toPx()
@@ -964,13 +989,14 @@ internal fun IslandBody(
                 }
             } else Modifier)
             .then(
-                if (calibrating) Modifier.clip(shape).background(CalibrationRed).border(2.dp, Color.White, shape)
+                if (multiExpanded) Modifier
+                else if (calibrating) Modifier.clip(shape).background(CalibrationRed).border(2.dp, Color.White, shape)
                 else Modifier.islandSurface(s, large, shape, accent,
                     tilt = { previewTilt ?: tilt.value }, sheen = { sheen.value },
                     artworkBackdrop = playerBackdrop, touchHighlight = playerHighlight, rotation = cardRotation),
             )
             .then(
-                if (egg && !calibrating) {
+                if (egg && !calibrating && !multiExpanded) {
                     Modifier.drawWithContent {
                         drawContent()
                         eggRim(corner.value.coerceAtLeast(0.dp).toPx(), s.notch)
@@ -982,11 +1008,44 @@ internal fun IslandBody(
             .then(if (playerLightActive) Modifier.trackPlayerLight(playerTouch) else Modifier)
             .then(if (preview) Modifier else Modifier
             // Любое касание — раскрытый остров не свернётся сам из-под пальца
-            .pointerInput(Unit) {
-                awaitPointerEventScope {
-                    while (true) {
-                        awaitPointerEvent(PointerEventPass.Initial)
+            .pointerInput(rotation) {
+                val slop = viewConfiguration.touchSlop
+                val collapseDist = 30.dp.toPx()
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    IslandBus.lastTouch = SystemClock.elapsedRealtime()
+                    if (!isExpanded) return@awaitEachGesture
+                    val startX = down.position.x
+                    val startY = down.position.y
+                    val rot = if (settings.expandStyle == ExpandStyle.SOFT) rotation else 0
+                    var locked = false
+                    var collapsed = false
+                    while (!collapsed) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) break
                         IslandBus.lastTouch = SystemClock.elapsedRealtime()
+                        val dx = change.position.x - startX
+                        val dy = change.position.y - startY
+                        if (!locked) {
+                            val isHorizontal = abs(dx) > slop * 1.4f && abs(dx) > abs(dy) * 1.25f
+                            val isUpward = when (rot) {
+                                -90 -> dx > slop * 1.4f && abs(dx) > abs(dy) * 1.2f
+                                90 -> dx < -slop * 1.4f && abs(dx) > abs(dy) * 1.2f
+                                else -> dy < -slop * 1.4f && abs(dy) > abs(dx) * 1.2f
+                            }
+                            if (isUpward) {
+                                locked = true
+                            } else if (isHorizontal || dy > slop * 1.4f) {
+                                break
+                            }
+                        }
+                        if (locked && collapseSwipe(dx, dy, collapseDist, rot)) {
+                            change.consume()
+                            collapsed = true
+                            haptic()
+                            Controls.collapse()
+                        }
                     }
                 }
             }
@@ -1026,18 +1085,24 @@ internal fun IslandBody(
                         dy = 0f
                         horizontalLocked = false
                         dragExpanded = false
-                        dragActive = true
-                        scope.launch {
-                            dragX.snapTo(0f)
-                            dragY.snapTo(0f)
-                        }
+                        isDragging = true
+                        dragOffsetX = 0f
+                        dragOffsetY = 0f
                     },
                     onDragEnd = {
-                        dragActive = false
+                        val endX = dragOffsetX
+                        val endY = dragOffsetY
+                        isDragging = false
                         scope.launch {
-                            val rebound = spring<Float>(dampingRatio = 0.72f, stiffness = 330f)
-                            launch { dragX.animateTo(0f, rebound) }
-                            launch { dragY.animateTo(0f, rebound) }
+                            val rebound = spring<Float>(dampingRatio = 0.76f, stiffness = 380f)
+                            launch {
+                                dragX.snapTo(endX)
+                                dragX.animateTo(0f, rebound)
+                            }
+                            launch {
+                                dragY.snapTo(endY)
+                                dragY.animateTo(0f, rebound)
+                            }
                             pull.animateTo(0f, spring(dampingRatio = 0.45f))
                         }
                         if (dragExpanded) return@detectDragGestures
@@ -1088,11 +1153,19 @@ internal fun IslandBody(
                         }
                     },
                     onDragCancel = {
-                        dragActive = false
+                        val endX = dragOffsetX
+                        val endY = dragOffsetY
+                        isDragging = false
                         scope.launch {
-                            val rebound = spring<Float>(dampingRatio = 0.72f, stiffness = 330f)
-                            launch { dragX.animateTo(0f, rebound) }
-                            launch { dragY.animateTo(0f, rebound) }
+                            val rebound = spring<Float>(dampingRatio = 0.76f, stiffness = 380f)
+                            launch {
+                                dragX.snapTo(endX)
+                                dragX.animateTo(0f, rebound)
+                            }
+                            launch {
+                                dragY.snapTo(endY)
+                                dragY.animateTo(0f, rebound)
+                            }
                             pull.animateTo(0f, spring(dampingRatio = 0.45f))
                         }
                     },
@@ -1113,16 +1186,16 @@ internal fun IslandBody(
                             Controls.expand(act.expansionTarget)
                             scope.launch { pull.animateTo(0f, spring(dampingRatio = 0.45f)) }
                         }
-                        if (isExpanded) scope.launch {
-                            dragX.snapTo(rubberBand(dx * 0.62f, dragLimit))
-                            dragY.snapTo(rubberBand(dy * if (horizontalLocked) 0.12f else 0.62f,
-                                dragLimit * if (horizontalLocked) 0.35f else 1f))
-                        } else if (horizontalLocked) scope.launch {
-                            dragX.snapTo(rubberBand(dx * 0.62f, dragLimit))
-                            dragY.snapTo(rubberBand(dy * 0.10f, dragLimit * 0.30f))
-                        } else scope.launch {
-                            dragX.snapTo(0f)
-                            dragY.snapTo(0f)
+                        if (isExpanded) {
+                            dragOffsetX = rubberBand(dx * 0.56f, dragLimit)
+                            dragOffsetY = rubberBand(dy * if (horizontalLocked) 0.12f else 0.56f,
+                                dragLimit * if (horizontalLocked) 0.35f else 1f)
+                        } else if (horizontalLocked) {
+                            dragOffsetX = rubberBand(dx * 0.56f, dragLimit)
+                            dragOffsetY = rubberBand(dy * 0.10f, dragLimit * 0.30f)
+                        } else {
+                            dragOffsetX = 0f
+                            dragOffsetY = 0f
                         }
                         if (!isExpanded && !dragExpanded && settings.swipeExpand && !horizontalLocked) {
                             scope.launch { pull.snapTo((dy / (threshold * 2.4f)).coerceIn(0f, 1f)) }
@@ -1155,6 +1228,34 @@ internal fun IslandBody(
                         (fadeIn(tween(duration)) + scaleIn(tween(duration), initialScale = 0.88f, transformOrigin = TransformOrigin(0.5f, 0f))) togetherWith
                             (fadeOut(tween(duration / 2)) + scaleOut(tween(duration), targetScale = 0.96f, transformOrigin = TransformOrigin(0.5f, 0f)))
                     }
+                    s.expandStyle == ExpandStyle.SIDE_CURTAIN && resizing -> {
+                        val duration = (280 * motionScale(s)).toInt()
+                        if (targetState.expanded)
+                            (androidx.compose.animation.expandHorizontally(tween(duration, easing = FastOutSlowInEasing), expandFrom = Alignment.CenterHorizontally) +
+                                fadeIn(tween(duration))) togetherWith
+                                (androidx.compose.animation.shrinkHorizontally(tween(duration / 2), shrinkTowards = Alignment.CenterHorizontally) +
+                                    fadeOut(tween(duration / 2)))
+                        else
+                            fadeIn(tween(duration)) togetherWith
+                                (androidx.compose.animation.shrinkHorizontally(tween(duration, easing = FastOutSlowInEasing), shrinkTowards = Alignment.CenterHorizontally) +
+                                    fadeOut(tween(duration)))
+                    }
+                    s.expandStyle == ExpandStyle.VERTICAL_DROP && resizing -> {
+                        val duration = (280 * motionScale(s)).toInt()
+                        if (targetState.expanded)
+                            (slideInVertically(tween(duration, easing = FastOutSlowInEasing)) { -it / 2 } + fadeIn(tween(duration))) togetherWith
+                                fadeOut(tween(duration / 2))
+                        else
+                            fadeIn(tween(duration)) togetherWith
+                                (androidx.compose.animation.slideOutVertically(tween(duration, easing = FastOutSlowInEasing)) { -it / 2 } + fadeOut(tween(duration)))
+                    }
+                    s.expandStyle == ExpandStyle.BLUR_FADE && resizing -> {
+                        val duration = (300 * motionScale(s)).toInt()
+                        (fadeIn(tween(duration, easing = FastOutSlowInEasing)) +
+                            scaleIn(tween(duration, easing = FastOutSlowInEasing), initialScale = 0.92f, transformOrigin = TransformOrigin(0.5f, 0f))) togetherWith
+                            (fadeOut(tween(duration * 2 / 3)) +
+                                scaleOut(tween(duration * 2 / 3), targetScale = 0.94f, transformOrigin = TransformOrigin(0.5f, 0f)))
+                    }
                     softCard -> softContentChange(s, resizing, targetState.expanded)
                     initialState.expanded && targetState.expanded -> switchExpandedActivity(s)
                     !initialState.expanded && !targetState.expanded && activitySwipeDirection != 0 &&
@@ -1181,7 +1282,9 @@ internal fun IslandBody(
                 s.softExpansion && (frames.currentState.expanded || frames.targetState.expanded) -> Modifier
                 !frames.currentState.expanded && !frames.targetState.expanded && activitySwipeDirection != 0 &&
                     frames.currentState != frames.targetState -> classicFlow(s)
-                s.notch || s.expandStyle == ExpandStyle.HYPEROS -> Modifier
+                s.expandStyle == ExpandStyle.BLUR_FADE -> classicFlow(s)
+                s.notch || s.expandStyle == ExpandStyle.HYPEROS || s.expandStyle == ExpandStyle.SIDE_CURTAIN ||
+                    s.expandStyle == ExpandStyle.VERTICAL_DROP -> Modifier
                 s.liquidExpand -> liquidFlow(frame, frames, widths, s)
                 else -> classicFlow(s)
             }
@@ -1195,7 +1298,7 @@ internal fun IslandBody(
                 layout(card.width, card.height) { card.place(0, 0) }
             } else Modifier
             Box(reportWidth.then(contentMotion).then(fitAtCamera)) {
-                if (frame.expanded && s.expandStyle == ExpandStyle.SOFT && rotation != 0) {
+                if (frame.expanded && rotation != 0) {
                     val scroll = rememberScrollState()
                     val inset = cameraInset(s)
                     Box(Modifier.uprightSideCard(rotation).absolutePadding(
@@ -1205,6 +1308,7 @@ internal fun IslandBody(
                         ExpandedActivityStack(
                             primary = act, activities = LocalActivities.current, s = s, lyrics = lyrics,
                             battery = battery, width = expandedWidth, sideCamera = true,
+                            rotation = cardRotation,
                         )
                     }
                 } else if (frame.expanded) ExpandedActivityStack(
@@ -1215,6 +1319,7 @@ internal fun IslandBody(
                     battery = battery,
                     width = expandedWidth,
                     sideCamera = belowStatusBar,
+                    rotation = cardRotation,
                 ) else CompactContent(act, s, expandedWidth, belowStatusBar)
             }
         }
@@ -1230,70 +1335,173 @@ private fun ExpandedActivityStack(
     battery: BatteryInfo,
     width: Dp,
     sideCamera: Boolean,
+    rotation: Int = 0,
 ) {
     val available = remember(activities, primary.id) {
         val visible = activities.filterNot { it.transient }
         listOfNotNull(visible.firstOrNull { it.id == primary.id }) + visible.filterNot { it.id == primary.id }
     }
-    val order = remember(available.map { it.id }) { mutableStateListOf<String>().apply { addAll(available.map { it.id }) } }
+    val separateCards = available.size > 1
+    if (!separateCards) {
+        ExpandedContent(primary, s, lyrics, battery, width, sideCamera)
+        return
+    }
+    val haptic = rememberHaptic()
+    val tilt = IslandBus.glassTilt.collectAsState()
+    val previewTilt = LocalGlassTilt.current
+    val order = remember(available.map { it.id }) {
+        mutableStateListOf<String>().apply { addAll(available.map { it.id }) }
+    }
     val byId = remember(available) { available.associateBy { it.id } }
-    val ordered = order.mapNotNull { byId[it] }
+    val itemHeights = remember { mutableStateMapOf<String, Int>() }
+    var draggingId by remember { mutableStateOf<String?>(null) }
+    var settlingId by remember { mutableStateOf<String?>(null) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    val settleOffset = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
     val scroll = rememberScrollState()
-    Column(Modifier.width(width).heightIn(max = s.expandedMaxHeight.dp).verticalScroll(scroll)) {
-        ordered.forEachIndexed { index, item ->
-            AnimatedVisibility(
-                visible = true,
-                enter = fadeIn(tween(220, delayMillis = index * 65)) +
-                    slideInVertically(tween(260, delayMillis = index * 65, easing = FastOutSlowInEasing)) { it / 9 },
-                label = "stackedActivity-$index",
-            ) {
-            Column {
-            if (index > 0) {
-                Spacer(Modifier.height(12.dp))
-                Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.10f)))
-                Spacer(Modifier.height(10.dp))
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.size(width = 30.dp, height = 22.dp)
-                        .pointerInput(item.id, order.toList()) {
-                            var accumulated = 0f
-                            detectDragGestures(onDragEnd = { accumulated = 0f }, onDragCancel = { accumulated = 0f }) { change, drag ->
-                                change.consume()
-                                accumulated += drag.y
-                                val step = 42.dp.toPx()
-                                if (kotlin.math.abs(accumulated) >= step) {
-                                    val from = order.indexOf(item.id)
-                                    val to = if (from >= 0 && order.isNotEmpty())
-                                        (from + if (accumulated > 0f) 1 else -1).coerceIn(0, order.lastIndex)
-                                    else from
-                                    if (from >= 0 && to != from) {
-                                        val moved = order.removeAt(from)
-                                        order.add(to, moved)
-                                    }
-                                    accumulated = 0f
-                                }
-                            }
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("⠿", color = Color.White.copy(alpha = 0.42f), fontSize = 18.sp)
+    val cardRadius = if (s.expandedCornerRadius >= 0) s.expandedCornerRadius.dp else 34.dp
+    val cardShape = remember(cardRadius) { RoundedCornerShape(cardRadius) }
+
+    Column(
+        Modifier
+            .width(width)
+            .heightIn(max = s.expandedMaxHeight.dp)
+            .verticalScroll(scroll, enabled = scroll.maxValue > 0),
+    ) {
+        val orderedIds = order.toList()
+        orderedIds.forEachIndexed { index, id ->
+            val item = byId[id] ?: return@forEachIndexed
+            val isDragged = draggingId == id
+            val appearance = remember(id) { Animatable(if (s.reduceEffects) 1f else 0f) }
+            LaunchedEffect(id, s.reduceEffects) {
+                if (s.reduceEffects) {
+                    appearance.snapTo(1f)
+                } else {
+                    delay(index * 75L)
+                    appearance.animateTo(1f, tween(260, easing = FastOutSlowInEasing))
                 }
-                Text(
-                    when (item) {
-                        is Act.MediaA -> tr("Музыка", "Music")
-                        is Act.TimerA -> tr("Таймер", "Timer")
-                        is Act.AlarmA -> tr("Будильник", "Alarm")
-                        is Act.StopwatchA -> tr("Секундомер", "Stopwatch")
-                        is Act.TorchA -> tr("Фонарик", "Flashlight")
-                        else -> item.id
-                    },
-                    color = Color.White.copy(alpha = 0.48f), fontSize = 11.sp, fontWeight = FontWeight.Medium,
-                )
             }
-            Spacer(Modifier.height(5.dp))
-            ExpandedContent(item, s, lyrics, battery, width, sideCamera)
-            }
+            val scale by animateFloatAsState(
+                if (isDragged && !s.reduceEffects) 1.025f else 1f,
+                spring(dampingRatio = 0.78f, stiffness = 420f),
+                label = "stackScale-$id",
+            )
+            val cardGradient = (item as? Act.MediaA)?.m?.takeIf { s.playerGradient }
+            val cardBackdrop = playerGradient(cardGradient, s.usesBackdropBlur, animated = !s.reduceEffects, rotation = rotation)
+            if (index > 0) Spacer(Modifier.height(10.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .zIndex(if (isDragged) 10f else 0f)
+                    .onSizeChanged { itemHeights[id] = it.height }
+                    .graphicsLayer {
+                        val p = appearance.value
+                        alpha = p
+                        val slideIn = (1f - p) * 18.dp.toPx()
+                        translationY = slideIn + when {
+                            isDragged -> dragOffsetY
+                            settlingId == id -> settleOffset.value
+                            else -> 0f
+                        }
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                    .islandSurface(
+                        s = s,
+                        large = true,
+                        shape = cardShape,
+                        accent = item.surfaceAccent(),
+                        tilt = { previewTilt ?: tilt.value },
+                        sheen = { -1f },
+                        artworkBackdrop = cardBackdrop,
+                        rotation = rotation,
+                    ),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 18.dp, end = 18.dp, top = if (index == 0 && !sideCamera) 10.dp else 8.dp, bottom = 0.dp)
+                        .pointerInput(id) {
+                            detectDragGestures(
+                                onDragStart = {
+                                    haptic()
+                                    draggingId = id
+                                    dragOffsetY = 0f
+                                },
+                                onDragEnd = {
+                                    val startOffset = dragOffsetY
+                                    settlingId = id
+                                    draggingId = null
+                                    dragOffsetY = 0f
+                                    scope.launch {
+                                        settleOffset.snapTo(startOffset)
+                                        settleOffset.animateTo(0f, spring(dampingRatio = 0.8f, stiffness = 420f))
+                                        if (settlingId == id) settlingId = null
+                                    }
+                                },
+                                onDragCancel = {
+                                    draggingId = null
+                                    dragOffsetY = 0f
+                                },
+                                onDrag = { change, drag ->
+                                    change.consume()
+                                    dragOffsetY += drag.y
+                                    val from = order.indexOf(id)
+                                    if (from >= 0) {
+                                        val downStep = (if (from < order.lastIndex) itemHeights[order[from + 1]] else null)?.let { it * 0.55f } ?: 72.dp.toPx()
+                                        val upStep = (if (from > 0) itemHeights[order[from - 1]] else null)?.let { it * 0.55f } ?: 72.dp.toPx()
+                                        when {
+                                            dragOffsetY > downStep && from < order.lastIndex -> {
+                                                val neighborH = (itemHeights[order[from + 1]] ?: 120).toFloat()
+                                                val moved = order.removeAt(from)
+                                                order.add(from + 1, moved)
+                                                dragOffsetY -= neighborH
+                                                haptic()
+                                            }
+                                            dragOffsetY < -upStep && from > 0 -> {
+                                                val neighborH = (itemHeights[order[from - 1]] ?: 120).toFloat()
+                                                val moved = order.removeAt(from)
+                                                order.add(from - 1, moved)
+                                                dragOffsetY += neighborH
+                                                haptic()
+                                            }
+                                        }
+                                    }
+                                },
+                            )
+                        },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier
+                            .size(width = 28.dp, height = 20.dp)
+                            .clip(RoundedCornerShape(10.dp)),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        Text("⠿", color = Color.White.copy(alpha = if (isDragged) 0.88f else 0.42f), fontSize = 16.sp)
+                    }
+                    Text(
+                        when (item) {
+                            is Act.MediaA -> tr("Музыка", "Music")
+                            is Act.TimerA -> tr("Таймер", "Timer")
+                            is Act.AlarmA -> tr("Будильник", "Alarm")
+                            is Act.StopwatchA -> tr("Секундомер", "Stopwatch")
+                            is Act.TorchA -> tr("Фонарик", "Flashlight")
+                            is Act.ChronoA -> tr("Активность", "Activity")
+                            is Act.CallA -> tr("Звонок", "Call")
+                            is Act.LiveA -> tr("Навигация", "Navigation")
+                            is Act.ProgressA -> tr("Загрузка", "Download")
+                            is Act.HotspotA -> tr("Точка доступа", "Hotspot")
+                            is Act.InboxA -> tr("Уведомления", "Notifications")
+                            else -> item.id
+                        },
+                        color = Color.White.copy(alpha = if (isDragged) 0.85f else 0.48f),
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+                ExpandedContent(item, s, lyrics, battery, width, sideCamera = true)
             }
         }
     }

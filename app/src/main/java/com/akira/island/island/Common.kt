@@ -106,7 +106,8 @@ fun <T> islandSpec(s: IslandSettings, settle: Boolean = false): FiniteAnimationS
         ExpandStyle.INSTANT -> snap()
         ExpandStyle.SOFT -> softExpansionSpec(s)
         ExpandStyle.HYPEROS -> tween(animDurationMs(s).coerceIn(160, 380), easing = ExpoOut)
-        ExpandStyle.CENTER_SQUEEZE, ExpandStyle.SOFT_MORPH -> tween(animDurationMs(s).coerceIn(180, 420), easing = ExpoOut)
+        ExpandStyle.CENTER_SQUEEZE, ExpandStyle.SOFT_MORPH, ExpandStyle.SIDE_CURTAIN,
+        ExpandStyle.VERTICAL_DROP, ExpandStyle.BLUR_FADE -> tween(animDurationMs(s).coerceIn(180, 420), easing = ExpoOut)
         ExpandStyle.SPRING -> spring(dampingRatio = (damping + 0.1f).coerceAtMost(1f), stiffness = animStiffness(s))
         ExpandStyle.FRUIT -> spring(dampingRatio = damping, stiffness = animStiffness(s))
     }
@@ -115,7 +116,8 @@ fun <T> islandSpec(s: IslandSettings, settle: Boolean = false): FiniteAnimationS
 /** Проявление и таяние содержимого острова: та же скорость, что у формы, но быстрее и без отскока. */
 fun <T> fadeSpec(s: IslandSettings): FiniteAnimationSpec<T> = when (s.expandStyle) {
     ExpandStyle.INSTANT -> snap()
-    ExpandStyle.SOFT, ExpandStyle.HYPEROS, ExpandStyle.CENTER_SQUEEZE, ExpandStyle.SOFT_MORPH -> tween(animDurationMs(s) / 2)
+    ExpandStyle.SOFT, ExpandStyle.HYPEROS, ExpandStyle.CENTER_SQUEEZE, ExpandStyle.SOFT_MORPH,
+    ExpandStyle.SIDE_CURTAIN, ExpandStyle.VERTICAL_DROP, ExpandStyle.BLUR_FADE -> tween(animDurationMs(s) / 2)
     else -> spring(stiffness = animStiffness(s) * 6f)
 }
 
