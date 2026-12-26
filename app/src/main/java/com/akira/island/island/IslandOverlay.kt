@@ -1379,8 +1379,8 @@ private fun ExpandedActivityStack(
     ) {
         val orderedIds = order.toList()
         orderedIds.forEachIndexed { index, id ->
-            androidx.compose.runtime.key(id) {
-                val item = byId[id] ?: return@key
+            val item = byId[id]
+            if (item != null) androidx.compose.runtime.key(id) {
                 val isDragged = draggingId == id
                 val isHeld = heldId == id
                 val animOffset = offsetFor(id)
