@@ -1283,7 +1283,7 @@ internal fun IslandBody(
                 s.liquidExpand -> liquidFlow(frame, frames, widths, s)
                 else -> classicFlow(s)
             }
-            Box(reportWidth.then(contentMotion).then(fitAtCamera)) {
+            Box(reportWidth.then(contentMotion)) {
                 if (frame.expanded && rotation != 0) {
                     val scroll = rememberScrollState()
                     val inset = cameraInset(s)
