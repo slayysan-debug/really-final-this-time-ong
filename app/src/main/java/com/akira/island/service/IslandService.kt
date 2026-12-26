@@ -781,7 +781,9 @@ class IslandService : AccessibilityService() {
 
     @Suppress("DEPRECATION") // Node recycling is still useful on Android 12 and earlier.
     private fun isShadeWindow(window: AccessibilityWindowInfo): Boolean {
-        if (window.type != AccessibilityWindowInfo.TYPE_SYSTEM || !window.isActive) return false
+        if (window.type != AccessibilityWindowInfo.TYPE_SYSTEM) return false
+        val allowInactiveStatusBar = IslandBus.landscape.value && SettingsRepo.current.landscape == LandscapeMode.SHADE
+        if (!window.isActive && !allowInactiveStatusBar) return false
         val root = window.root ?: return false
         val pending = java.util.ArrayDeque<AccessibilityNodeInfo>()
         pending.add(root)

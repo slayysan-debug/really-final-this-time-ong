@@ -76,15 +76,9 @@ enum class IslandMaterial(private val ru: String, private val en: String) {
 enum class ExpandStyle(private val ru: String, private val en: String) {
     FRUIT("Как Фрукт", "Like a Fruit"),
     SPRING("Пружина", "Spring"),
-    @SerialName("SMOOTH")
-    SOFT("Мягкое раскрытие", "Soft expansion"),
-    HYPEROS("Быстрое раскрытие (HyperOS)", "Quick expansion (HyperOS)"),
-    INSTANT("Без анимации", "No animation"),
-    CENTER_SQUEEZE("Сжатие к центру", "Collapse toward center"),
     SOFT_MORPH("Мягкая трансформация", "Soft morph"),
-    SIDE_CURTAIN("Шторка из центра", "Unfold from center"),
-    VERTICAL_DROP("Выпадение сверху", "Drop unfold"),
-    BLUR_FADE("Размытие", "Blur dissolve"),
+    CIRCLE_EXPAND("Круглое раскрытие", "Circle expansion"),
+    INSTANT("Без анимации", "No animation"),
     ;
 
     val title: String get() = tr(ru, en)

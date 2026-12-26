@@ -15,7 +15,7 @@ import com.akira.island.data.IslandSettings
 import kotlin.math.abs
 
 internal val IslandSettings.softExpansion: Boolean
-    get() = expandStyle == ExpandStyle.SOFT && !reduceEffects
+    get() = false
 
 internal val SoftExpansionEasing = CubicBezierEasing(0.18f, 0f, 0.22f, 1f)
 

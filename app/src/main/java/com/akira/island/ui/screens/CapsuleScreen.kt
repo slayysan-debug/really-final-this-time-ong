@@ -229,7 +229,6 @@ fun AnimScreen(onBack: () -> Unit) {
         SectionHeader(tr("Движение", "Motion"))
         Group {
             GroupItem(Pos.First, Icons.Rounded.Animation, tr("Стиль раскрытия", "Expansion style"), s.expandStyle.title, color = Tile.Purple,
-                badge = workInProgress.takeIf { s.expandStyle == ExpandStyle.SOFT }, newFeatures = NewFeature.expansion,
                 onClick = { styleDialog = true })
             GroupSlider(
                 Pos.Middle, Icons.Rounded.Speed, tr("Длительность", "Duration"),
@@ -249,14 +248,6 @@ fun AnimScreen(onBack: () -> Unit) {
     if (styleDialog) {
         ChoiceDialog(tr("Стиль раскрытия", "Expansion style"), ExpandStyle.entries, s.expandStyle, { it.title },
             { v -> SettingsRepo.update { copy(expandStyle = v) } },
-            optionFeature = { style ->
-                when (style) {
-                    ExpandStyle.SOFT -> NewFeature.SOFT_EXPANSION
-                    ExpandStyle.HYPEROS -> NewFeature.HYPEROS_EXPANSION
-                    else -> null
-                }
-            },
-            optionBadge = { style -> workInProgress.takeIf { style == ExpandStyle.SOFT } },
         ) { styleDialog = false }
     }
 }

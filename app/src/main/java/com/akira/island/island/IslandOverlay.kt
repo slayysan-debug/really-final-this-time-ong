@@ -869,7 +869,7 @@ internal fun IslandBody(
     val jellyX = remember { Animatable(1f) }
     val jellyY = remember { Animatable(1f) }
     var firstRun by remember { mutableStateOf(true) }
-    val elastic = !s.notch && s.expandStyle == ExpandStyle.FRUIT && !s.reduceEffects && s.elasticity != Elasticity.NONE
+    val elastic = !s.notch && (s.expandStyle == ExpandStyle.FRUIT || s.expandStyle == ExpandStyle.CIRCLE_EXPAND) && !s.reduceEffects && s.elasticity != Elasticity.NONE
     LaunchedEffect(expanded, elastic) {
         if (firstRun || !elastic) {
             firstRun = false
@@ -920,6 +920,12 @@ internal fun IslandBody(
     // Короткая пилюля (режим звука) вздрагивает вбок, как остров на iPhone при переключении «Звонок/Бесшумно»
     val shake = remember { Animatable(0f) }
     val pillId = (primary as? Act.NoticeA)?.n?.takeIf { it.style == NoticeStyle.PILL }?.id
+    var capsulePressed by remember { mutableStateOf(false) }
+    val pressScale by animateFloatAsState(
+        if (capsulePressed && !s.reduceEffects && !calibrating) 0.955f else 1f,
+        spring(dampingRatio = 0.56f, stiffness = 520f),
+        label = "capsulePress",
+    )
     val shakeEnabled = s.fxShake && !s.reduceEffects && s.expandStyle != ExpandStyle.INSTANT
     LaunchedEffect(pillId, shakeEnabled) {
         if (pillId != null && shakeEnabled) {
@@ -965,8 +971,8 @@ internal fun IslandBody(
             .graphicsLayer {
                 // Пасхалка: остров подпрыгивает в такт песни; оплата прошла — на миг подрастает
                 val bump = if (preview) 1f else Egg.bump() * PayFx.pop.floatValue
-                scaleX = if (s.notch) 1f else jellyX.value * (1f + 0.03f * pull.value) * bump
-                scaleY = if (s.notch) 1f else jellyY.value * (1f + 0.08f * pull.value) * bump
+                scaleX = if (s.notch) pressScale else jellyX.value * (1f + 0.03f * pull.value) * bump * pressScale
+                scaleY = if (s.notch) pressScale else jellyY.value * (1f + 0.08f * pull.value) * bump * pressScale
                 translationX = shake.value.dp.toPx() + if (isDragging) dragOffsetX else dragX.value
                 translationY = if (isDragging) dragOffsetY else dragY.value
                 transformOrigin = TransformOrigin(0.5f, 0f)
@@ -1015,10 +1021,20 @@ internal fun IslandBody(
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     IslandBus.lastTouch = SystemClock.elapsedRealtime()
-                    if (!isExpanded || multiExpanded) return@awaitEachGesture
+                    capsulePressed = true
+                    try {
+                    if (!isExpanded || multiExpanded) {
+                        while (true) {
+                            val ev = awaitPointerEvent(PointerEventPass.Initial)
+                            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!ch.pressed) break
+                            IslandBus.lastTouch = SystemClock.elapsedRealtime()
+                        }
+                        return@awaitEachGesture
+                    }
                     val startX = down.position.x
                     val startY = down.position.y
-                    val rot = if (settings.expandStyle == ExpandStyle.SOFT) rotation else 0
+                    val rot = 0
                     var locked = false
                     var collapsed = false
                     while (!collapsed) {
@@ -1047,6 +1063,9 @@ internal fun IslandBody(
                             haptic()
                             Controls.collapse()
                         }
+                    }
+                    } finally {
+                        capsulePressed = false
                     }
                 }
             }
@@ -1116,7 +1135,7 @@ internal fun IslandBody(
                                 Controls.expand(act.expansionTarget)
                             }
                             isExpanded && !horizontalLocked && collapseSwipe(dx, dy, threshold,
-                                if (settings.expandStyle == ExpandStyle.SOFT) rotation else 0) -> {
+                                0) -> {
                                 haptic()
                                 Controls.collapse()
                             }
@@ -1211,64 +1230,41 @@ internal fun IslandBody(
             contentAlignment = Alignment.TopCenter,
             transitionSpec = {
                 val resizing = initialState.expanded != targetState.expanded
-                val softCard = s.softExpansion && (initialState.expanded || targetState.expanded)
                 val change = when {
                     s.expandStyle == ExpandStyle.INSTANT -> EnterTransition.None togetherWith ExitTransition.None
-                    s.expandStyle == ExpandStyle.CENTER_SQUEEZE && resizing -> {
+                    s.expandStyle == ExpandStyle.CIRCLE_EXPAND && resizing -> {
                         val origin = TransformOrigin(0.5f, 0.5f)
-                        val duration = (260 * motionScale(s)).toInt()
-                        if (targetState.expanded)
-                            (scaleIn(tween(duration, easing = FastOutSlowInEasing), initialScale = 0.08f, transformOrigin = origin) + fadeIn(tween(duration))) togetherWith
-                                (scaleOut(tween(duration / 2), targetScale = 0.94f, transformOrigin = origin) + fadeOut(tween(duration / 2)))
-                        else
-                            (scaleIn(tween(duration), initialScale = 0.94f, transformOrigin = origin) + fadeIn(tween(duration))) togetherWith
-                                (scaleOut(tween(duration, easing = FastOutSlowInEasing), targetScale = 0.08f, transformOrigin = origin) + fadeOut(tween(duration)))
+                        val shrinkMs = (190 * motionScale(s)).toInt().coerceIn(110, 260)
+                        if (targetState.expanded) {
+                            // Compact shrinks from both sides into a circle & fades out; expanded pops in like a fruit
+                            (fadeIn(tween(220, delayMillis = shrinkMs / 2, easing = FastOutSlowInEasing)) +
+                                scaleIn(islandSpec(s), initialScale = 0.72f, transformOrigin = TransformOrigin(0.5f, 0f))) togetherWith
+                                (scaleOut(tween(shrinkMs, easing = FastOutSlowInEasing), targetScale = 0.28f, transformOrigin = origin) +
+                                    fadeOut(tween(shrinkMs, easing = FastOutSlowInEasing)))
+                        } else {
+                            // Expanded shrinks smoothly back into the pill
+                            (fadeIn(tween(shrinkMs, delayMillis = shrinkMs / 3, easing = FastOutSlowInEasing)) +
+                                scaleIn(islandSpec(s, settle = true), initialScale = 0.28f, transformOrigin = origin)) togetherWith
+                                (scaleOut(tween(shrinkMs, easing = FastOutSlowInEasing), targetScale = 0.68f, transformOrigin = TransformOrigin(0.5f, 0f)) +
+                                    fadeOut(tween(shrinkMs * 4 / 5)))
+                        }
                     }
                     s.expandStyle == ExpandStyle.SOFT_MORPH && resizing -> {
-                        val duration = (300 * motionScale(s)).toInt()
-                        (fadeIn(tween(duration)) + scaleIn(tween(duration), initialScale = 0.88f, transformOrigin = TransformOrigin(0.5f, 0f))) togetherWith
-                            (fadeOut(tween(duration / 2)) + scaleOut(tween(duration), targetScale = 0.96f, transformOrigin = TransformOrigin(0.5f, 0f)))
-                    }
-                    s.expandStyle == ExpandStyle.SIDE_CURTAIN && resizing -> {
-                        val duration = (280 * motionScale(s)).toInt()
-                        if (targetState.expanded)
-                            (androidx.compose.animation.expandHorizontally(tween(duration, easing = FastOutSlowInEasing), expandFrom = Alignment.CenterHorizontally) +
-                                fadeIn(tween(duration))) togetherWith
-                                (androidx.compose.animation.shrinkHorizontally(tween(duration / 2), shrinkTowards = Alignment.CenterHorizontally) +
-                                    fadeOut(tween(duration / 2)))
-                        else
-                            fadeIn(tween(duration)) togetherWith
-                                (androidx.compose.animation.shrinkHorizontally(tween(duration, easing = FastOutSlowInEasing), shrinkTowards = Alignment.CenterHorizontally) +
-                                    fadeOut(tween(duration)))
-                    }
-                    s.expandStyle == ExpandStyle.VERTICAL_DROP && resizing -> {
-                        val duration = (280 * motionScale(s)).toInt()
-                        if (targetState.expanded)
-                            (slideInVertically(tween(duration, easing = FastOutSlowInEasing)) { -it / 2 } + fadeIn(tween(duration))) togetherWith
-                                fadeOut(tween(duration / 2))
-                        else
-                            fadeIn(tween(duration)) togetherWith
-                                (androidx.compose.animation.slideOutVertically(tween(duration, easing = FastOutSlowInEasing)) { -it / 2 } + fadeOut(tween(duration)))
-                    }
-                    s.expandStyle == ExpandStyle.BLUR_FADE && resizing -> {
-                        val duration = (300 * motionScale(s)).toInt()
+                        val duration = (260 * motionScale(s)).toInt().coerceIn(150, 340)
                         (fadeIn(tween(duration, easing = FastOutSlowInEasing)) +
-                            scaleIn(tween(duration, easing = FastOutSlowInEasing), initialScale = 0.92f, transformOrigin = TransformOrigin(0.5f, 0f))) togetherWith
-                            (fadeOut(tween(duration * 2 / 3)) +
-                                scaleOut(tween(duration * 2 / 3), targetScale = 0.94f, transformOrigin = TransformOrigin(0.5f, 0f)))
+                            scaleIn(tween(duration, easing = FastOutSlowInEasing), initialScale = 0.88f, transformOrigin = TransformOrigin(0.5f, 0f))) togetherWith
+                            (fadeOut(tween(duration / 2)) +
+                                scaleOut(tween(duration), targetScale = 0.94f, transformOrigin = TransformOrigin(0.5f, 0f)))
                     }
-                    softCard -> softContentChange(s, resizing, targetState.expanded)
                     initialState.expanded && targetState.expanded -> switchExpandedActivity(s)
                     !initialState.expanded && !targetState.expanded && activitySwipeDirection != 0 &&
                         initialState != targetState -> compactSwipeChange(s, activitySwipeDirection)
-                    s.notch || s.expandStyle == ExpandStyle.HYPEROS -> fadeIn(tween(165)) togetherWith fadeOut(tween(110))
+                    s.notch -> fadeIn(tween(150)) togetherWith fadeOut(tween(100))
                     s.liquidExpand -> EnterTransition.None togetherWith ExitTransition.None
                     else -> classicChange(s)
                 }
                 change.using(SizeTransform(clip = true) { _, _ ->
-                    // A new compact activity can replace the target before the island has finished closing.
-                    // Settle without a bounce so the shape cannot shrink through the compact capsule.
-                    if (softCard) softExpansionSpec(s, resizing) else islandSpec(s, settle = !targetState.expanded)
+                    islandSpec(s, settle = !targetState.expanded)
                 })
             },
         ) { frame ->
@@ -1280,24 +1276,13 @@ internal fun IslandBody(
                 frames.currentState.expanded && frames.targetState.expanded &&
                     frames.currentState != frames.targetState -> classicFlow(s)
                 frames.currentState.expanded && frames.targetState.expanded -> Modifier
-                s.softExpansion && (frames.currentState.expanded || frames.targetState.expanded) -> Modifier
                 !frames.currentState.expanded && !frames.targetState.expanded && activitySwipeDirection != 0 &&
                     frames.currentState != frames.targetState -> classicFlow(s)
-                s.expandStyle == ExpandStyle.BLUR_FADE -> classicFlow(s)
-                s.notch || s.expandStyle == ExpandStyle.HYPEROS || s.expandStyle == ExpandStyle.SIDE_CURTAIN ||
-                    s.expandStyle == ExpandStyle.VERTICAL_DROP -> Modifier
+                s.notch -> Modifier
+                s.expandStyle == ExpandStyle.CIRCLE_EXPAND -> Modifier
                 s.liquidExpand -> liquidFlow(frame, frames, widths, s)
                 else -> classicFlow(s)
             }
-            val fitAtCamera = if (frame.expanded && s.expandStyle == ExpandStyle.SOFT) Modifier.layout { measurable, constraints ->
-                val width = if (constraints.hasBoundedWidth) {
-                    val minimum = (if (rotation == 0) 240.dp else 180.dp).roundToPx()
-                    softExpansionWidth(constraints.maxWidth, s.offsetXDp.dp.roundToPx(), minimum)
-                        .coerceAtLeast(constraints.minWidth)
-                } else constraints.maxWidth
-                val card = measurable.measure(constraints.copy(maxWidth = width))
-                layout(card.width, card.height) { card.place(0, 0) }
-            } else Modifier
             Box(reportWidth.then(contentMotion).then(fitAtCamera)) {
                 if (frame.expanded && rotation != 0) {
                     val scroll = rememberScrollState()
@@ -1396,13 +1381,13 @@ private fun ExpandedActivityStack(
                 if (s.reduceEffects) {
                     appearance.snapTo(1f)
                 } else {
-                    delay(index * 65L)
-                    appearance.animateTo(1f, tween(240, easing = FastOutSlowInEasing))
+                    delay(index * 60L)
+                    appearance.animateTo(1f, spring(dampingRatio = 0.74f, stiffness = 360f))
                 }
             }
             val scale by animateFloatAsState(
-                if (isDragged && !s.reduceEffects) 1.028f else 1f,
-                spring(dampingRatio = 0.72f, stiffness = 390f),
+                if (isDragged && !s.reduceEffects) 1.03f else 1f,
+                spring(dampingRatio = 0.62f, stiffness = 460f),
                 label = "stackScale-$id",
             )
             val cardGradient = (item as? Act.MediaA)?.m?.takeIf { s.playerGradient }
@@ -1418,8 +1403,8 @@ private fun ExpandedActivityStack(
                     .onSizeChanged { itemHeights[id] = it.height }
                     .graphicsLayer {
                         val p = appearance.value
-                        alpha = p
-                        val slideIn = (1f - p) * 16.dp.toPx()
+                        alpha = p.coerceIn(0f, 1f)
+                        val slideIn = (1f - p) * 18.dp.toPx()
                         translationX = when {
                             isDragged -> dragOffsetX
                             isSettling -> settleX.value
@@ -1445,14 +1430,19 @@ private fun ExpandedActivityStack(
                         rotation = rotation,
                     )
                     .border(1.dp, glassRim, cardShape)
-                    .pointerInput(id, index, rotation) {
+                    .pointerInput(id) {
                         val slop = viewConfiguration.touchSlop
-                        val collapseThreshold = 52.dp.toPx()
+                        val directFlickDist = 72.dp.toPx()
                         val rubberLimitX = 28.dp.toPx()
-                        val rubberLimitY = 140.dp.toPx()
+                        val rubberLimitY = 150.dp.toPx()
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             var start = down.position
+                            var totalStart = down.position
+                            var startTime = down.uptimeMillis
+                            var lastY = down.position.y
+                            var lastTime = down.uptimeMillis
+                            var velY = 0f
                             var dx = 0f
                             var dy = 0f
                             var locked = false
@@ -1465,7 +1455,14 @@ private fun ExpandedActivityStack(
                                         val finalX = dragOffsetX
                                         val finalY = dragOffsetY
                                         val curIndex = order.indexOf(id)
-                                        val shouldCollapse = curIndex == 0 && !swapped && dy < -collapseThreshold && abs(dy) > abs(dx)
+                                        val totalDy = change.position.y - totalStart.y
+                                        val totalDx = change.position.x - totalStart.x
+                                        val elapsed = (change.uptimeMillis - startTime).coerceAtLeast(1L)
+                                        // ONLY the top card closes, and ONLY on a direct quick upward flick (never slow pulls for fun)
+                                        val isDirectQuickFlick = totalDy < -directFlickDist &&
+                                            abs(totalDy) > abs(totalDx) * 1.45f &&
+                                            (velY < -0.55f || (elapsed < 340L && totalDy < -directFlickDist * 0.9f))
+                                        val shouldCollapse = curIndex == 0 && !swapped && isDirectQuickFlick
                                         settlingId = id
                                         draggingId = null
                                         dragOffsetX = 0f
@@ -1477,11 +1474,11 @@ private fun ExpandedActivityStack(
                                             scope.launch {
                                                 launch {
                                                     settleX.snapTo(finalX)
-                                                    settleX.animateTo(0f, spring(dampingRatio = 0.72f, stiffness = 360f))
+                                                    settleX.animateTo(0f, spring(dampingRatio = 0.66f, stiffness = 360f))
                                                 }
                                                 launch {
                                                     settleY.snapTo(finalY)
-                                                    settleY.animateTo(0f, spring(dampingRatio = 0.72f, stiffness = 360f))
+                                                    settleY.animateTo(0f, spring(dampingRatio = 0.66f, stiffness = 360f))
                                                 }
                                             }.invokeOnCompletion {
                                                 if (settlingId == id) settlingId = null
@@ -1498,33 +1495,37 @@ private fun ExpandedActivityStack(
                                     }
                                     break
                                 }
+                                val dt = (change.uptimeMillis - lastTime).coerceAtLeast(1L)
+                                velY = (change.position.y - lastY) / dt.toFloat()
+                                lastY = change.position.y
+                                lastTime = change.uptimeMillis
                                 dx = change.position.x - start.x
                                 dy = change.position.y - start.y
                                 if (!locked) {
-                                    if (abs(dx) > slop * 1.3f && abs(dx) > abs(dy) * 1.2f) break
-                                    if (abs(dy) > slop * 1.3f && abs(dy) > abs(dx) * 1.15f) {
+                                    if (abs(dx) > slop * 1.35f && abs(dx) > abs(dy) * 1.25f) break
+                                    if (abs(dy) > slop * 1.25f && abs(dy) > abs(dx) * 1.15f) {
                                         locked = true
                                         draggingId = id
                                         dragOffsetX = 0f
                                         dragOffsetY = 0f
+                                        startTime = change.uptimeMillis
                                         haptic()
                                     }
                                 }
                                 if (locked) {
                                     change.consume()
-                                    dragOffsetX = rubberBand(dx * 0.45f, rubberLimitX)
-                                    val rawY = dy
+                                    dragOffsetX = rubberBand(dx * 0.48f, rubberLimitX)
                                     val from = order.indexOf(id)
                                     val canDown = from >= 0 && from < order.lastIndex
                                     val canUp = from > 0
-                                    dragOffsetY = if ((!canUp && rawY < 0f) || (!canDown && rawY > 0f)) {
-                                        rubberBand(rawY * 0.65f, rubberLimitY * 0.45f)
+                                    dragOffsetY = if ((!canUp && dy < 0f) || (!canDown && dy > 0f)) {
+                                        rubberBand(dy * 0.72f, rubberLimitY * 0.52f)
                                     } else {
-                                        rubberBand(rawY, rubberLimitY)
+                                        rubberBand(dy, rubberLimitY)
                                     }
                                     if (from >= 0) {
-                                        val downStep = (if (canDown) itemHeights[order[from + 1]] else null)?.let { it * 0.48f } ?: 72.dp.toPx()
-                                        val upStep = (if (canUp) itemHeights[order[from - 1]] else null)?.let { it * 0.48f } ?: 72.dp.toPx()
+                                        val downStep = (if (canDown) itemHeights[order[from + 1]] else null)?.let { it * 0.42f } ?: 64.dp.toPx()
+                                        val upStep = (if (canUp) itemHeights[order[from - 1]] else null)?.let { it * 0.42f } ?: 64.dp.toPx()
                                         if (dragOffsetY > downStep && canDown) {
                                             val moved = order.removeAt(from)
                                             order.add(from + 1, moved)
@@ -1562,26 +1563,25 @@ private fun softContentChange(s: IslandSettings, resizing: Boolean, opening: Boo
 }
 
 private fun compactSwipeChange(s: IslandSettings, direction: Int): ContentTransform {
-    val duration = if (s.reduceEffects) 120 else (250 * motionScale(s)).toInt()
-    val travel = if (s.reduceEffects) 0.12f else 0.28f
-    // direction follows the finger: the outgoing capsule moves with it, the next one enters against it.
+    val travel = if (s.reduceEffects) 0.12f else 0.34f
     val sign = if (direction < 0) -1 else 1
-    val enter = if (s.reduceEffects) fadeIn(tween(duration)) else
-        (slideInHorizontally(tween(duration, easing = FastOutSlowInEasing)) { -sign * (it * travel).toInt() } +
-            fadeIn(tween(duration, easing = FastOutSlowInEasing)))
-    val exit = if (s.reduceEffects) fadeOut(tween(duration)) else
-        (slideOutHorizontally(tween(duration, easing = FastOutSlowInEasing)) { sign * (it * travel).toInt() } +
-            fadeOut(tween(duration * 3 / 4)))
+    val enter = if (s.reduceEffects) fadeIn(tween(110)) else
+        (slideInHorizontally(spring(dampingRatio = 0.68f, stiffness = 340f)) { -sign * (it * travel).toInt() } +
+            fadeIn(tween(170, easing = FastOutSlowInEasing)) +
+            scaleIn(spring(dampingRatio = 0.72f, stiffness = 380f), initialScale = 0.90f))
+    val exit = if (s.reduceEffects) fadeOut(tween(90)) else
+        (slideOutHorizontally(tween(160, easing = FastOutSlowInEasing)) { sign * (it * travel).toInt() } +
+            fadeOut(tween(120)))
     return enter togetherWith exit
 }
 
 private fun switchExpandedActivity(s: IslandSettings): ContentTransform {
-    val duration = (210 * motionScale(s)).toInt()
-    val enter = fadeIn(tween(duration, easing = FastOutSlowInEasing))
-    val exit = fadeOut(tween(duration * 3 / 4))
+    val enter = fadeIn(tween(180, easing = FastOutSlowInEasing))
+    val exit = fadeOut(tween(120))
     if (s.reduceEffects || s.notch) return enter togetherWith exit
-    return (enter + slideInHorizontally(tween(duration)) { it / 10 }) togetherWith
-        (exit + slideOutHorizontally(tween(duration)) { -it / 10 })
+    return (enter + slideInHorizontally(spring(dampingRatio = 0.72f, stiffness = 360f)) { it / 9 } +
+        scaleIn(spring(dampingRatio = 0.74f, stiffness = 380f), initialScale = 0.94f)) togetherWith
+        (exit + slideOutHorizontally(tween(150)) { -it / 9 })
 }
 
 private fun classicChange(s: IslandSettings): ContentTransform {
@@ -1789,10 +1789,35 @@ private fun BubbleContent(act: Act, s: IslandSettings, h: Dp) {
     val currentAct by rememberUpdatedState(act)
     val isLeft by rememberUpdatedState(s.bubbleSide == BubbleSide.LEFT)
     val gestures = s.bubbleGestures && !LocalIslandPreview.current
+    var bubblePressed by remember { mutableStateOf(false) }
+    val bubbleScale by animateFloatAsState(
+        if (bubblePressed && !s.reduceEffects) 0.88f else 1f,
+        spring(dampingRatio = 0.52f, stiffness = 560f),
+        label = "bubblePress",
+    )
     val wave = (act as? Act.ChargingA)?.waveStartedAt?.let { chargingWave(s, it) } ?: Modifier
     Box(
         Modifier
             .size(h)
+            .graphicsLayer {
+                scaleX = bubbleScale
+                scaleY = bubbleScale
+            }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    bubblePressed = true
+                    try {
+                        while (true) {
+                            val ev = awaitPointerEvent(PointerEventPass.Initial)
+                            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!ch.pressed) break
+                        }
+                    } finally {
+                        bubblePressed = false
+                    }
+                }
+            }
             .islandSurface(s, false, CircleShape, act.surfaceAccent(), tilt = { previewTilt ?: tilt.value })
             .then(wave)
             .then(if (gestures) Modifier.pointerInput(Unit) {
@@ -1829,8 +1854,13 @@ private fun BubbleContent(act: Act, s: IslandSettings, h: Dp) {
                 indication = null,
             ) {
                 haptic()
-                if (IslandBus.expanded.value) IslandBus.focus.value = act.id
-                else Controls.expand(act.expansionTarget)
+                // Clicking the secondary indicator smoothly swaps positions with the main island!
+                if (!act.transient) {
+                    IslandBus.pinnedActivity.value = act.id
+                    IslandBus.focus.value = null
+                } else {
+                    Controls.expand(act.expansionTarget)
+                }
             },
         contentAlignment = Alignment.Center,
     ) {

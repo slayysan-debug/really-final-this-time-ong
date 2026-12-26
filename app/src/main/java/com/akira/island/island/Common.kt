@@ -101,24 +101,21 @@ import kotlinx.coroutines.launch
 
 /** Анимация формы острова по настройкам «Стиль раскрытия», «Длительность» и «Упругость». */
 fun <T> islandSpec(s: IslandSettings, settle: Boolean = false): FiniteAnimationSpec<T> {
-    val damping = if (settle || s.notch || s.reduceEffects) 1f else s.elasticity.damping
+    val damping = if (settle || s.notch || s.reduceEffects) 0.94f else s.elasticity.damping
+    val stiff = animStiffness(s) * 1.15f
     return when (s.expandStyle) {
         ExpandStyle.INSTANT -> snap()
-        ExpandStyle.SOFT -> softExpansionSpec(s)
-        ExpandStyle.HYPEROS -> tween(animDurationMs(s).coerceIn(160, 380), easing = ExpoOut)
-        ExpandStyle.CENTER_SQUEEZE, ExpandStyle.SOFT_MORPH, ExpandStyle.SIDE_CURTAIN,
-        ExpandStyle.VERTICAL_DROP, ExpandStyle.BLUR_FADE -> tween(animDurationMs(s).coerceIn(180, 420), easing = ExpoOut)
-        ExpandStyle.SPRING -> spring(dampingRatio = (damping + 0.1f).coerceAtMost(1f), stiffness = animStiffness(s))
-        ExpandStyle.FRUIT -> spring(dampingRatio = damping, stiffness = animStiffness(s))
+        ExpandStyle.SOFT_MORPH -> tween(animDurationMs(s).coerceIn(190, 340), easing = ExpoOut)
+        ExpandStyle.SPRING -> spring(dampingRatio = (damping + 0.08f).coerceAtMost(0.95f), stiffness = stiff * 1.05f)
+        ExpandStyle.FRUIT, ExpandStyle.CIRCLE_EXPAND -> spring(dampingRatio = damping.coerceAtMost(0.88f), stiffness = stiff)
     }
 }
 
 /** Проявление и таяние содержимого острова: та же скорость, что у формы, но быстрее и без отскока. */
 fun <T> fadeSpec(s: IslandSettings): FiniteAnimationSpec<T> = when (s.expandStyle) {
     ExpandStyle.INSTANT -> snap()
-    ExpandStyle.SOFT, ExpandStyle.HYPEROS, ExpandStyle.CENTER_SQUEEZE, ExpandStyle.SOFT_MORPH,
-    ExpandStyle.SIDE_CURTAIN, ExpandStyle.VERTICAL_DROP, ExpandStyle.BLUR_FADE -> tween(animDurationMs(s) / 2)
-    else -> spring(stiffness = animStiffness(s) * 6f)
+    ExpandStyle.SOFT_MORPH -> tween((animDurationMs(s) * 0.48f).toInt().coerceIn(90, 220), easing = ExpoOut)
+    else -> spring(dampingRatio = 0.88f, stiffness = animStiffness(s) * 6.5f)
 }
 
 /** Жёсткость пружины в ролике (damping 12, stiffness 190, mass 0.85): остров перетекает за полсекунды с перелётом. */

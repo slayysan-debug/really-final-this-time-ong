@@ -1,6 +1,5 @@
 package com.akira.island.island
 
-import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -13,15 +12,22 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -29,12 +35,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
@@ -55,10 +60,9 @@ import com.akira.island.data.IslandSettings
 import kotlin.math.abs
 
 /**
- * Transparent top-of-screen live lyrics preview.
- * Hides the capsule and renders synced lyrics word by word directly over the screen
- * with zero background card, smooth blur/scale effects, and a soft text shadow for legibility.
- * Tap or swipe up to dismiss and restore the capsule.
+ * Refined, iOS-inspired transparent floating lyrics preview.
+ * Zero background box behind the lyrics text, GPU-only word-by-word illumination (no per-word blur stutter),
+ * crisp typography below the camera cutout, and an effortless close chip + tap/swipe-anywhere to return.
  */
 @Composable
 internal fun FloatingLyricsPreview(
@@ -68,7 +72,7 @@ internal fun FloatingLyricsPreview(
     onBounds: (Rect) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val clock = rememberNowState(if (s.reduceEffects) 160 else 32, active = media.playing)
+    val clock = rememberNowState(if (s.reduceEffects) 140 else 32, active = media.playing)
     val status by IslandBus.lyricsStatus.collectAsState()
     val matched = lyrics?.takeIf { it.key == media.key && it.lines.isNotEmpty() }
     val pos = media.positionAt(clock.value) + 120L
@@ -76,26 +80,27 @@ internal fun FloatingLyricsPreview(
     val lineText = matched?.lines?.getOrNull(lineIndex)?.text?.trim().orEmpty()
     val lineStart = matched?.lines?.getOrNull(lineIndex)?.timeMs ?: 0L
     val lineEnd = if (matched != null && matched.synced && lineIndex >= 0) {
-        matched.lines.getOrNull(lineIndex + 1)?.timeMs ?: (lineStart + 4_000L).coerceAtMost(media.durationMs.takeIf { it > lineStart } ?: (lineStart + 4_000L))
+        matched.lines.getOrNull(lineIndex + 1)?.timeMs
+            ?: (lineStart + 4_000L).coerceAtMost(media.durationMs.takeIf { it > lineStart } ?: (lineStart + 4_000L))
     } else lineStart + 4_000L
     val nextText = if (matched != null && matched.synced && lineIndex >= 0) {
         matched.lines.getOrNull(lineIndex + 1)?.text?.trim()?.takeIf { it.isNotBlank() }
     } else null
 
     val topInset = (statusBarHeight() + 8.dp).coerceAtLeast(cameraInset(s) + 4.dp)
-    val accent = media.accent.takeUnless { it == Color.Unspecified } ?: Color(0xFFB5CCFF)
+    val accent = media.accent.takeUnless { it == Color.Unspecified } ?: Color(0xFFA8C5FF)
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = topInset, start = 24.dp, end = 24.dp, bottom = 12.dp)
+            .padding(top = topInset, start = 20.dp, end = 20.dp, bottom = 10.dp)
             .onGloballyPositioned { onBounds(it.boundsInWindow()) }
             .pointerInput(Unit) {
                 var dy = 0f
                 detectVerticalDragGestures(
                     onDragStart = { dy = 0f },
                     onDragEnd = {
-                        if (dy < -24.dp.toPx() || abs(dy) > 56.dp.toPx()) onDismiss()
+                        if (abs(dy) > 22.dp.toPx()) onDismiss()
                     },
                     onVerticalDrag = { change, amount ->
                         change.consume()
@@ -106,7 +111,7 @@ internal fun FloatingLyricsPreview(
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                onClickLabel = tr("Скрыть текст песни", "Hide lyrics preview"),
+                onClickLabel = tr("Вернуться к острову", "Back to island"),
                 onClick = onDismiss,
             ),
         contentAlignment = Alignment.TopCenter,
@@ -121,23 +126,23 @@ internal fun FloatingLyricsPreview(
                     Text(
                         text = if (waiting) tr("Ищу текст песни…", "Looking for lyrics…")
                         else tr("Текст песни не найден", "No lyrics found"),
-                        color = Color.White.copy(alpha = 0.85f),
-                        fontSize = 16.sp,
+                        color = Color.White.copy(alpha = 0.88f),
+                        fontSize = 15.sp,
                         fontWeight = FontWeight.Medium.island,
                         textAlign = TextAlign.Center,
-                        style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.72f), Offset(0f, 2f), 10f)),
+                        style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.65f), Offset(0f, 1.5f), 8f)),
                     )
                 }
                 !matched.synced -> {
                     Text(
                         text = matched.lines.firstOrNull { it.text.isNotBlank() }?.text ?: media.title,
                         color = Color.White,
-                        fontSize = 19.sp,
+                        fontSize = 16.5.sp,
                         fontWeight = FontWeight.SemiBold.island,
                         textAlign = TextAlign.Center,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
-                        style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.75f), Offset(0f, 2f), 12f)),
+                        style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.72f), Offset(0f, 2f), 10f)),
                     )
                 }
                 else -> {
@@ -145,14 +150,14 @@ internal fun FloatingLyricsPreview(
                         targetState = Triple(matched.key, lineIndex, lineText.ifBlank { "• • •" }),
                         transitionSpec = {
                             if (s.reduceEffects) {
-                                fadeIn(tween(100)) togetherWith fadeOut(tween(100))
+                                fadeIn(tween(90)) togetherWith fadeOut(tween(90))
                             } else {
-                                (fadeIn(tween(260, easing = FastOutSlowInEasing)) +
-                                    slideInVertically(tween(300, easing = FastOutSlowInEasing)) { it / 2 } +
-                                    scaleIn(tween(280, easing = FastOutSlowInEasing), initialScale = 0.90f)) togetherWith
-                                    (fadeOut(tween(190)) +
-                                        slideOutVertically(tween(220, easing = FastOutSlowInEasing)) { -it / 2 } +
-                                        scaleOut(tween(200), targetScale = 0.92f))
+                                (fadeIn(tween(210, easing = FastOutSlowInEasing)) +
+                                    slideInVertically(spring(dampingRatio = 0.80f, stiffness = 420f)) { it / 2 } +
+                                    scaleIn(tween(220, easing = FastOutSlowInEasing), initialScale = 0.94f)) togetherWith
+                                    (fadeOut(tween(150)) +
+                                        slideOutVertically(tween(170, easing = FastOutSlowInEasing)) { -it / 2 } +
+                                        scaleOut(tween(150), targetScale = 0.95f))
                             }
                         },
                         label = "floatingLyricLine",
@@ -164,23 +169,52 @@ internal fun FloatingLyricsPreview(
                             endMs = lineEnd,
                             accent = accent,
                             reduceEffects = s.reduceEffects,
-                            useBlur = s.fxBlur && !s.reduceEffects && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
                         )
                     }
                     if (nextText != null) {
-                        Spacer(Modifier.height(4.dp))
+                        Spacer(Modifier.height(3.dp))
                         Text(
                             text = nextText,
-                            color = Color.White.copy(alpha = 0.42f),
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.Medium.island,
+                            color = Color.White.copy(alpha = 0.44f),
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Normal.island,
                             textAlign = TextAlign.Center,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.65f), Offset(0f, 1.5f), 8f)),
+                            style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.6f), Offset(0f, 1f), 6f)),
                         )
                     }
                 }
+            }
+            Spacer(Modifier.height(6.dp))
+            // Subtle, effortless one-tap return chip so exiting lyrics mode is obvious and instant
+            Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.36f))
+                    .border(0.75.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onDismiss,
+                    )
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(
+                    Ios.close,
+                    contentDescription = tr("Закрыть", "Close"),
+                    tint = Color.White.copy(alpha = 0.8f),
+                    modifier = Modifier.size(11.dp),
+                )
+                Text(
+                    text = tr("Скрыть", "Hide"),
+                    color = Color.White.copy(alpha = 0.8f),
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Medium.island,
+                    letterSpacing = 0.1.sp,
+                )
             }
         }
     }
@@ -194,7 +228,6 @@ private fun WordByWordLyricLine(
     endMs: Long,
     accent: Color,
     reduceEffects: Boolean,
-    useBlur: Boolean,
 ) {
     val words = remember(text) { text.split(Regex("\\s+")).filter { it.isNotEmpty() } }
     if (words.isEmpty()) return
@@ -202,9 +235,7 @@ private fun WordByWordLyricLine(
     val rawDuration = (endMs - startMs).coerceAtLeast(260L)
     val duration = (rawDuration * 0.82f).toLong().coerceAtLeast(220L)
     val elapsed = (positionMs - startMs).coerceIn(0L, duration).toFloat()
-    val weights = remember(words) {
-        words.map { (it.length.coerceAtLeast(2) + 1.5f) }
-    }
+    val weights = remember(words) { words.map { (it.length.coerceAtLeast(2) + 1.5f) } }
     val totalWeight = remember(weights) { weights.sum().coerceAtLeast(1f) }
     val progress = (elapsed / duration.toFloat()).coerceIn(0f, 1f)
 
@@ -218,78 +249,62 @@ private fun WordByWordLyricLine(
         }
     }
 
-    CenteredWordFlow(horizontalGapDp = 6, verticalGapDp = 3) {
+    CenteredWordFlow(horizontalGapDp = 5, verticalGapDp = 2) {
         words.forEachIndexed { i, word ->
             val (wStart, wEnd) = wordRanges[i]
             val state = when {
                 progress >= wEnd -> 2 // sung
-                progress >= wStart -> 1 // active now
+                progress >= wStart -> 1 // active
                 else -> 0 // upcoming
             }
             val targetAlpha = when (state) {
                 1 -> 1f
-                2 -> 0.78f
-                else -> 0.36f
+                2 -> 0.84f
+                else -> 0.38f
             }
             val targetScale = if (reduceEffects) 1f else when (state) {
-                1 -> 1.09f
-                2 -> 1.0f
-                else -> 0.94f
+                1 -> 1.07f
+                2 -> 1f
+                else -> 0.96f
             }
             val targetLift = if (reduceEffects) 0f else when (state) {
-                1 -> -2.5f
-                else -> 0f
-            }
-            val targetBlurPx = if (!useBlur) 0f else when (state) {
-                0 -> 2.8f
+                1 -> -1.8f
                 else -> 0f
             }
 
             val alpha by animateFloatAsState(
                 targetAlpha,
-                if (reduceEffects) tween(40) else tween(85, easing = FastOutSlowInEasing),
+                if (reduceEffects) tween(40) else tween(80, easing = FastOutSlowInEasing),
                 label = "wAlpha-$i",
             )
             val scale by animateFloatAsState(
                 targetScale,
-                if (reduceEffects) tween(0) else spring(dampingRatio = 0.65f, stiffness = 620f),
+                if (reduceEffects) tween(0) else spring(dampingRatio = 0.62f, stiffness = 620f),
                 label = "wScale-$i",
             )
             val lift by animateFloatAsState(
                 targetLift,
-                if (reduceEffects) tween(0) else spring(dampingRatio = 0.70f, stiffness = 560f),
+                if (reduceEffects) tween(0) else spring(dampingRatio = 0.68f, stiffness = 560f),
                 label = "wLift-$i",
             )
-            val blur by animateFloatAsState(
-                targetBlurPx,
-                if (reduceEffects) tween(0) else tween(95),
-                label = "wBlur-$i",
-            )
 
-            val color = when (state) {
-                1 -> Color.White
-                2 -> Color.White.copy(alpha = 0.92f)
-                else -> Color.White.copy(alpha = 0.85f)
-            }
             val shadow = when (state) {
-                1 -> Shadow(accent.copy(alpha = 0.85f), Offset(0f, 0f), 16f)
-                else -> Shadow(Color.Black.copy(alpha = 0.72f), Offset(0f, 2f), 10f)
+                1 -> Shadow(accent.copy(alpha = 0.78f), Offset(0f, 0f), 14f)
+                else -> Shadow(Color.Black.copy(alpha = 0.68f), Offset(0f, 1.5f), 8f)
             }
 
             Text(
                 text = word,
-                color = color,
-                fontSize = 21.sp,
+                color = Color.White,
+                fontSize = 17.5.sp,
                 fontWeight = if (state == 1) FontWeight.Bold.island else FontWeight.SemiBold.island,
+                letterSpacing = (-0.2).sp,
                 style = TextStyle(shadow = shadow),
                 modifier = Modifier.graphicsLayer {
                     this.alpha = alpha
                     this.scaleX = scale
                     this.scaleY = scale
                     this.translationY = lift.dp.toPx()
-                    this.renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blur > 0.35f) {
-                        BlurEffect(blur, blur, TileMode.Decal)
-                    } else null
                 },
             )
         }
