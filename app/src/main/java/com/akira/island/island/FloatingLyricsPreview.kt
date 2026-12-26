@@ -2,19 +2,17 @@ package com.akira.island.island
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
@@ -22,12 +20,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -49,9 +50,10 @@ import com.akira.island.data.IslandSettings
 import kotlin.math.abs
 
 /**
- * Clean single-line transparent floating lyrics preview.
- * No visible hide button — tap or swipe anywhere on the lyrics area to return instantly to the island.
- * Fast 24ms polling + 240ms beat lead keeps fast tracks tightly in sync.
+ * Progressive single-line transparent floating lyrics preview.
+ * Words reveal as the singer reaches them; previous words stay softly unhighlighted,
+ * and the active word sweeps smoothly letter-by-letter across its real duration.
+ * Tap or swipe anywhere in the generous invisible zone to return to the main island.
  */
 @Composable
 internal fun FloatingLyricsPreview(
@@ -61,17 +63,18 @@ internal fun FloatingLyricsPreview(
     onBounds: (Rect) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val clock = rememberNowState(if (s.reduceEffects) 120 else 24, active = media.playing)
+    val clock = rememberNowState(if (s.reduceEffects) 100 else 20, active = media.playing)
     val status by IslandBus.lyricsStatus.collectAsState()
+    val latestDismiss by rememberUpdatedState(onDismiss)
     val matched = lyrics?.takeIf { it.key == media.key && it.lines.isNotEmpty() }
-    val pos = media.positionAt(clock.value) + 240L
+    val pos = media.positionAt(clock.value) + 45L
     val lineIndex = if (matched != null && matched.synced) matched.indexAt(pos) else 0
     val lineText = matched?.lines?.getOrNull(lineIndex)?.text?.trim().orEmpty()
     val lineStart = matched?.lines?.getOrNull(lineIndex)?.timeMs ?: 0L
     val lineEnd = if (matched != null && matched.synced && lineIndex >= 0) {
         matched.lines.getOrNull(lineIndex + 1)?.timeMs
-            ?: (lineStart + 3_500L).coerceAtMost(media.durationMs.takeIf { it > lineStart } ?: (lineStart + 3_500L))
-    } else lineStart + 3_500L
+            ?: (lineStart + 4_000L).coerceAtMost(media.durationMs.takeIf { it > lineStart } ?: (lineStart + 4_000L))
+    } else lineStart + 4_000L
 
     val topInset = (statusBarHeight() + 8.dp).coerceAtLeast(cameraInset(s) + 4.dp)
     val accent = media.accent.takeUnless { it == Color.Unspecified } ?: Color(0xFFA8C5FF)
@@ -79,34 +82,33 @@ internal fun FloatingLyricsPreview(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = topInset, start = 20.dp, end = 20.dp, bottom = 14.dp)
+            .defaultMinSize(minHeight = 64.dp)
+            .padding(top = topInset, start = 20.dp, end = 20.dp, bottom = 18.dp)
             .onGloballyPositioned { onBounds(it.boundsInWindow()) }
-            // Catch tap or vertical swipe on Initial pass so rapid line transitions NEVER interrupt closing
             .pointerInput(Unit) {
                 val slop = viewConfiguration.touchSlop
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    var moved = false
-                    var dy = 0f
+                    var dismissed = false
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         if (!change.pressed) {
-                            change.consume()
-                            onDismiss()
+                            if (!dismissed) {
+                                change.consume()
+                                latestDismiss()
+                            }
                             break
                         }
-                        dy = change.position.y - down.position.y
-                        if (abs(dy) > slop) {
-                            moved = true
-                            if (abs(dy) > 20.dp.toPx()) {
-                                change.consume()
-                                onDismiss()
-                                break
-                            }
+                        val dy = change.position.y - down.position.y
+                        val dx = change.position.x - down.position.x
+                        if ((abs(dy) > 18.dp.toPx() || abs(dx) > 48.dp.toPx()) && abs(dy) > slop) {
+                            dismissed = true
+                            change.consume()
+                            latestDismiss()
+                            break
                         }
                     }
-                    if (!moved) return@awaitEachGesture
                 }
             },
         contentAlignment = Alignment.TopCenter,
@@ -143,17 +145,15 @@ internal fun FloatingLyricsPreview(
                         if (s.reduceEffects) {
                             fadeIn(tween(70)) togetherWith fadeOut(tween(70))
                         } else {
-                            (fadeIn(tween(150, easing = FastOutSlowInEasing)) +
-                                slideInVertically(spring(dampingRatio = 0.82f, stiffness = 500f)) { it / 2 } +
-                                scaleIn(tween(160, easing = FastOutSlowInEasing), initialScale = 0.95f)) togetherWith
-                                (fadeOut(tween(110)) +
-                                    slideOutVertically(tween(120, easing = FastOutSlowInEasing)) { -it / 2 } +
-                                    scaleOut(tween(110), targetScale = 0.96f))
+                            (fadeIn(tween(140, easing = FastOutSlowInEasing)) +
+                                slideInVertically(spring(dampingRatio = 0.82f, stiffness = 500f)) { it / 2 }) togetherWith
+                                (fadeOut(tween(100)) +
+                                    slideOutVertically(tween(110, easing = FastOutSlowInEasing)) { -it / 2 })
                         }
                     },
                     label = "floatingLyricLine",
                 ) { (_, _, text) ->
-                    WordByWordLyricLine(
+                    ProgressiveKaraokeLine(
                         text = text,
                         positionMs = pos,
                         startMs = lineStart,
@@ -168,7 +168,7 @@ internal fun FloatingLyricsPreview(
 }
 
 @Composable
-private fun WordByWordLyricLine(
+private fun ProgressiveKaraokeLine(
     text: String,
     positionMs: Long,
     startMs: Long,
@@ -176,84 +176,91 @@ private fun WordByWordLyricLine(
     accent: Color,
     reduceEffects: Boolean,
 ) {
-    val words = remember(text) { text.split(Regex("\\s+")).filter { it.isNotEmpty() } }
+    val words = remember(text) { text.split(Regex("\s+")).filter { it.isNotEmpty() } }
     if (words.isEmpty()) return
 
-    val rawDuration = (endMs - startMs).coerceAtLeast(220L)
-    val duration = (rawDuration * 0.72f).toLong().coerceAtLeast(180L)
+    // Respect full real line duration so held/long words sweep smoothly instead of skipping
+    val duration = (endMs - startMs).coerceAtLeast(320L)
     val elapsed = (positionMs - startMs).coerceIn(0L, duration).toFloat()
-    val weights = remember(words) { words.map { (it.length.coerceAtLeast(2) + 1.4f) } }
-    val totalWeight = remember(weights) { weights.sum().coerceAtLeast(1f) }
     val progress = (elapsed / duration.toFloat()).coerceIn(0f, 1f)
 
-    var cumulative = 0f
+    // Weight by spoken syllable/length approximation + small pause for punctuation
+    val weights = remember(words) {
+        words.map { w ->
+            val punctBonus = if (w.endsWith(',') || w.endsWith(';') || w.endsWith('.')) 1.4f else 0f
+            w.length.coerceAtLeast(2).toFloat() + 1.0f + punctBonus
+        }
+    }
+    val totalWeight = remember(weights) { weights.sum().coerceAtLeast(1f) }
     val wordRanges = remember(weights, totalWeight) {
+        var acc = 0f
         weights.map { w ->
-            val start = cumulative / totalWeight
-            cumulative += w
-            val end = cumulative / totalWeight
-            start to end
+            val a = acc / totalWeight
+            acc += w
+            val b = acc / totalWeight
+            a to b
         }
     }
 
+    // Progressive reveal: only words reached so far appear on screen
+    val visibleCount = remember(words, wordRanges, progress) {
+        var count = 1
+        for (i in wordRanges.indices) {
+            if (progress >= wordRanges[i].first) count = i + 1
+        }
+        count.coerceIn(1, words.size)
+    }
+
+    val softPastColor = Color.White.copy(alpha = 0.62f)
+    val dimUnfilled = Color.White.copy(alpha = 0.28f)
+    val calmShadow = remember { Shadow(Color.Black.copy(alpha = 0.65f), Offset(0f, 1.5f), 8f) }
+
     CenteredWordFlow(horizontalGapDp = 5, verticalGapDp = 2) {
-        words.forEachIndexed { i, word ->
+        for (i in 0 until visibleCount) {
+            val word = words[i]
             val (wStart, wEnd) = wordRanges[i]
-            val state = when {
-                progress >= wEnd -> 2 // sung
-                progress >= wStart -> 1 // active
-                else -> 0 // upcoming
-            }
-            val targetAlpha = when (state) {
-                1 -> 1f
-                2 -> 0.86f
-                else -> 0.36f
-            }
-            val targetScale = if (reduceEffects) 1f else when (state) {
-                1 -> 1.07f
-                2 -> 1f
-                else -> 0.96f
-            }
-            val targetLift = if (reduceEffects) 0f else when (state) {
-                1 -> -1.8f
-                else -> 0f
-            }
+            val isActive = i == visibleCount - 1 && progress < 1f
+            val wordSpan = (wEnd - wStart).coerceAtLeast(0.0001f)
+            val wordFill = ((progress - wStart) / wordSpan).coerceIn(0f, 1f)
 
-            val alpha by animateFloatAsState(
-                targetAlpha,
-                if (reduceEffects) tween(30) else tween(55, easing = FastOutSlowInEasing),
-                label = "wAlpha-$i",
-            )
-            val scale by animateFloatAsState(
-                targetScale,
-                if (reduceEffects) tween(0) else spring(dampingRatio = 0.65f, stiffness = 750f),
-                label = "wScale-$i",
-            )
-            val lift by animateFloatAsState(
-                targetLift,
-                if (reduceEffects) tween(0) else spring(dampingRatio = 0.68f, stiffness = 680f),
-                label = "wLift-$i",
-            )
-
-            val shadow = when (state) {
-                1 -> Shadow(accent.copy(alpha = 0.82f), Offset(0f, 0f), 14f)
-                else -> Shadow(Color.Black.copy(alpha = 0.68f), Offset(0f, 1.5f), 8f)
+            if (isActive) {
+                val lead = (wordFill - 0.06f).coerceIn(0f, 1f)
+                val edge = (wordFill + 0.08f).coerceIn(0.01f, 1f)
+                val brush = Brush.horizontalGradient(
+                    colorStops = arrayOf(
+                        0f to Color.White,
+                        lead to Color.White,
+                        wordFill.coerceIn(lead, edge) to lerp(Color.White, accent, 0.35f),
+                        edge to dimUnfilled,
+                        1f to dimUnfilled,
+                    ),
+                )
+                Text(
+                    text = word,
+                    fontSize = 18.5.sp,
+                    fontWeight = FontWeight.Bold.island,
+                    letterSpacing = (-0.2).sp,
+                    style = TextStyle(
+                        brush = brush,
+                        shadow = Shadow(accent.copy(alpha = 0.55f + 0.3f * wordFill), Offset(0f, 0f), 12f),
+                    ),
+                    modifier = if (reduceEffects) Modifier else Modifier.graphicsLayer {
+                        val pop = 1.04f + 0.03f * (1f - abs(wordFill - 0.35f).coerceIn(0f, 0.35f) / 0.35f)
+                        scaleX = pop
+                        scaleY = pop
+                        translationY = (-1.4f).dp.toPx()
+                    },
+                )
+            } else {
+                Text(
+                    text = word,
+                    color = softPastColor,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold.island,
+                    letterSpacing = (-0.2).sp,
+                    style = TextStyle(shadow = calmShadow),
+                )
             }
-
-            Text(
-                text = word,
-                color = Color.White,
-                fontSize = 18.sp,
-                fontWeight = if (state == 1) FontWeight.Bold.island else FontWeight.SemiBold.island,
-                letterSpacing = (-0.2).sp,
-                style = TextStyle(shadow = shadow),
-                modifier = Modifier.graphicsLayer {
-                    this.alpha = alpha
-                    this.scaleX = scale
-                    this.scaleY = scale
-                    this.translationY = lift.dp.toPx()
-                },
-            )
         }
     }
 }

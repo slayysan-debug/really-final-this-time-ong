@@ -64,6 +64,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
@@ -933,6 +935,16 @@ internal fun IslandBody(
             shake.animateTo(0f, spring(dampingRatio = 0.7f, stiffness = 440f))
         } else shake.snapTo(0f)
     }
+    var lastPrimaryId by remember { mutableStateOf(primary.id) }
+    LaunchedEffect(primary.id) {
+        val prev = lastPrimaryId
+        lastPrimaryId = primary.id
+        if (prev != primary.id && !s.reduceEffects && !expanded && s.expandStyle != ExpandStyle.INSTANT) {
+            val dir = if (activitySwipeDirection != 0) activitySwipeDirection.toFloat() else 1f
+            shake.animateTo(dir * 6.5f, tween(60, easing = FastOutSlowInEasing))
+            shake.animateTo(0f, spring(dampingRatio = 0.42f, stiffness = 500f))
+        }
+    }
 
     val current by rememberUpdatedState(primary)
     val isExpanded by rememberUpdatedState(expanded)
@@ -1234,19 +1246,26 @@ internal fun IslandBody(
                     s.expandStyle == ExpandStyle.INSTANT -> EnterTransition.None togetherWith ExitTransition.None
                     s.expandStyle == ExpandStyle.CIRCLE_EXPAND && resizing -> {
                         val origin = TransformOrigin(0.5f, 0.5f)
-                        val shrinkMs = (190 * motionScale(s)).toInt().coerceIn(110, 260)
+                        val shrinkMs = (175 * motionScale(s)).toInt().coerceIn(110, 240)
+                        val fadeMs = (110 * motionScale(s)).toInt().coerceIn(70, 150)
                         if (targetState.expanded) {
-                            // Compact shrinks from both sides into a circle & fades out; expanded pops in like a fruit
-                            (fadeIn(tween(220, delayMillis = shrinkMs / 2, easing = FastOutSlowInEasing)) +
-                                scaleIn(islandSpec(s), initialScale = 0.72f, transformOrigin = TransformOrigin(0.5f, 0f))) togetherWith
-                                (scaleOut(tween(shrinkMs, easing = FastOutSlowInEasing), targetScale = 0.28f, transformOrigin = origin) +
-                                    fadeOut(tween(shrinkMs, easing = FastOutSlowInEasing)))
+                            // Wide pill shrinks horizontally from both sides to a 1:1 circle, then fades out as expanded pops in
+                            (fadeIn(tween(210, delayMillis = shrinkMs, easing = FastOutSlowInEasing)) +
+                                scaleIn(islandSpec(s), initialScale = 0.76f, transformOrigin = TransformOrigin(0.5f, 0f))) togetherWith
+                                (shrinkHorizontally(
+                                    animationSpec = tween(shrinkMs, easing = FastOutSlowInEasing),
+                                    shrinkTowards = Alignment.CenterHorizontally,
+                                ) { fullW -> (fullW / 4).coerceAtLeast(36) } +
+                                    fadeOut(tween(fadeMs, delayMillis = shrinkMs, easing = FastOutSlowInEasing)))
                         } else {
-                            // Expanded shrinks smoothly back into the pill
-                            (fadeIn(tween(shrinkMs, delayMillis = shrinkMs / 3, easing = FastOutSlowInEasing)) +
-                                scaleIn(islandSpec(s, settle = true), initialScale = 0.28f, transformOrigin = origin)) togetherWith
-                                (scaleOut(tween(shrinkMs, easing = FastOutSlowInEasing), targetScale = 0.68f, transformOrigin = TransformOrigin(0.5f, 0f)) +
-                                    fadeOut(tween(shrinkMs * 4 / 5)))
+                            // Closing reverses back to a circle and expands horizontally into the pill
+                            (expandHorizontally(
+                                animationSpec = tween(shrinkMs, delayMillis = fadeMs / 2, easing = FastOutSlowInEasing),
+                                expandFrom = Alignment.CenterHorizontally,
+                            ) { fullW -> (fullW / 4).coerceAtLeast(36) } +
+                                fadeIn(tween(fadeMs, easing = FastOutSlowInEasing))) togetherWith
+                                (scaleOut(tween(shrinkMs, easing = FastOutSlowInEasing), targetScale = 0.72f, transformOrigin = origin) +
+                                    fadeOut(tween(fadeMs, easing = FastOutSlowInEasing)))
                         }
                     }
                     s.expandStyle == ExpandStyle.SOFT_MORPH && resizing -> {
@@ -1273,11 +1292,8 @@ internal fun IslandBody(
                 Modifier.onSizeChanged { onCompactWidth(it.width) } else Modifier
             val contentMotion = when {
                 s.expandStyle == ExpandStyle.INSTANT -> Modifier
-                frames.currentState.expanded && frames.targetState.expanded &&
-                    frames.currentState != frames.targetState -> classicFlow(s)
                 frames.currentState.expanded && frames.targetState.expanded -> Modifier
-                !frames.currentState.expanded && !frames.targetState.expanded && activitySwipeDirection != 0 &&
-                    frames.currentState != frames.targetState -> classicFlow(s)
+                !frames.currentState.expanded && !frames.targetState.expanded && activitySwipeDirection != 0 -> Modifier
                 s.notch -> Modifier
                 s.expandStyle == ExpandStyle.CIRCLE_EXPAND -> Modifier
                 s.liquidExpand -> liquidFlow(frame, frames, widths, s)

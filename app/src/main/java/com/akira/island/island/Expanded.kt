@@ -323,8 +323,7 @@ private fun MediaExpanded(m: MediaInfo, s: IslandSettings, lyrics: Lyrics?, batt
                         if (!narrow && s.showPlayerBattery && battery.level in 0..100) {
                             PlayerBattery(battery, percentOnly = false)
                         }
-                        Box(Modifier.size(if (narrow) 24.dp else 32.dp, 28.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                        Box(Modifier.size(if (narrow) 28.dp else 38.dp, 32.dp)
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() }, indication = null,
                                 onClickLabel = tr("Предпросмотр текста песни", "Live lyrics preview"),
@@ -335,7 +334,7 @@ private fun MediaExpanded(m: MediaInfo, s: IslandSettings, lyrics: Lyrics?, batt
                                 }
                             },
                             contentAlignment = Alignment.Center) {
-                            PlayerIndicator(m, s, Modifier.size(if (narrow) 20.dp else 30.dp, 24.dp),
+                            PlayerIndicator(m, s, Modifier.size(if (narrow) 22.dp else 32.dp, 24.dp),
                                 accent = if (monochrome) Color.White else m.accent)
                         }
                     }

@@ -725,10 +725,16 @@ class IslandService : AccessibilityService() {
      * Высота окна острова: раскрытый остров, карточка уведомления и список истории помещаются с запасом,
      * а с крупным текстом из «Оформления» — ещё выше.
      */
-    private fun windowBandDp(s: IslandSettings): Int = maxOf(
-        (WINDOW_BAND_DP * maxOf(1f, s.contentScale / 100f)).toInt(),
-        maxOf(s.expandedMaxHeight.coerceIn(180, 720), 680) + 2 * ISLAND_PAD_DP,
-    ) + if (s.expandBelowStatusBar) 96 else 0
+    private fun windowBandDp(s: IslandSettings): Int {
+        val dm = resources.displayMetrics
+        val screenHeightDp = (dm.heightPixels / dm.density.coerceAtLeast(1f)).toInt()
+        val nearlyFull = (screenHeightDp - 84).coerceAtLeast(WINDOW_BAND_DP)
+        return maxOf(
+            nearlyFull,
+            (WINDOW_BAND_DP * maxOf(1f, s.contentScale / 100f)).toInt(),
+            maxOf(s.expandedMaxHeight.coerceIn(180, 720), 680) + 2 * ISLAND_PAD_DP,
+        )
+    }
 
     private fun dp(v: Int): Int =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()
